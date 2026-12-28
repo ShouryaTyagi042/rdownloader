@@ -10,7 +10,7 @@ use serde::Serialize;
 use ts_rs::TS;
 use url::Url;
 
-use crate::download::{Checksum, DownloadError, GlobalStats, HttpHeader};
+use crate::download::{Checksum, DownloadError, GlobalStats, HttpHeader, QueuePosition};
 use crate::engine_settings::EngineSettings;
 
 /// Which engine owns a download.
@@ -141,6 +141,12 @@ pub trait DownloadEngine: Send + Sync + 'static {
     async fn pause(&self, engine_ref: &EngineRef) -> Result<(), EngineError>;
     async fn resume(&self, engine_ref: &EngineRef) -> Result<(), EngineError>;
     async fn cancel(&self, engine_ref: &EngineRef) -> Result<(), EngineError>;
+    /// Moves a waiting download to the front or back of the engine's queue.
+    async fn reposition(
+        &self,
+        engine_ref: &EngineRef,
+        position: QueuePosition,
+    ) -> Result<(), EngineError>;
     /// Drops the engine's record of a finished download so its ref can be reused (retry).
     async fn forget(&self, engine_ref: &EngineRef) -> Result<(), EngineError>;
     async fn status(&self, engine_ref: &EngineRef) -> Result<EngineSnapshot, EngineError>;

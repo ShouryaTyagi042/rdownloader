@@ -2,6 +2,7 @@
 import type { Checksum } from "./Checksum";
 import type { DownloadOrigin } from "./DownloadOrigin";
 import type { HttpHeader } from "./HttpHeader";
+import type { QueuePosition } from "./QueuePosition";
 
 /**
  * A request to start a download, as sent by the UI or the extension.
@@ -19,4 +20,8 @@ connections?: number,
 /**
  * Per-download speed limit in bytes per second.
  */
-speedLimitBps?: number, origin?: DownloadOrigin, };
+speedLimitBps?: number, origin?: DownloadOrigin, 
+/**
+ * Where the download joins the queue. Defaults to the back.
+ */
+queuePosition?: QueuePosition, };

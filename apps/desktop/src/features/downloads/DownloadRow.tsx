@@ -1,17 +1,31 @@
 import type { DownloadTask } from "@rdownloader/shared";
 import {
   AlertCircle,
+  ArrowDownToLine,
+  ArrowUpToLine,
   CheckCircle2,
+  Copy,
+  ExternalLink,
+  FolderSearch,
   Loader2,
+  MoreHorizontal,
   Pause,
   Play,
   RotateCw,
+  Trash2,
   X,
   type LucideIcon,
 } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Progress } from "@/components/ui/progress";
 import {
   estimateSeconds,
@@ -23,13 +37,18 @@ import {
 import { toIpcError } from "@/lib/ipc/commands";
 import { cn } from "@/lib/utils";
 
-import { availableActions, displayName, type DownloadAction } from "./model";
+import { displayName, menuActions, primaryActions, type DownloadAction } from "./model";
 
 const ACTION_META: Record<DownloadAction, { label: string; icon: LucideIcon }> = {
   pause: { label: "Pause", icon: Pause },
   resume: { label: "Resume", icon: Play },
   cancel: { label: "Cancel", icon: X },
   retry: { label: "Retry", icon: RotateCw },
+  open: { label: "Open", icon: ExternalLink },
+  reveal: { label: "Show in Finder", icon: FolderSearch },
+  moveTop: { label: "Move to top of queue", icon: ArrowUpToLine },
+  moveBottom: { label: "Move to bottom of queue", icon: ArrowDownToLine },
+  remove: { label: "Remove from list", icon: Trash2 },
 };
 
 const STATUS_LABEL: Record<DownloadTask["status"], string> = {
@@ -57,6 +76,7 @@ function details(task: DownloadTask): string[] {
     parts.push(formatSpeed(task.speedBps));
     const eta = estimateSeconds(task.downloadedBytes, task.totalBytes, task.speedBps);
     if (eta !== undefined) parts.push(`${formatDuration(eta)} left`);
+    if (task.connections > 1) parts.push(`${String(task.connections)} connections`);
   }
   return parts;
 }
@@ -73,6 +93,7 @@ export function DownloadRow({ task, onAction }: DownloadRowProps) {
   const ratio =
     task.status === "completed" ? 1 : progressRatio(task.downloadedBytes, task.totalBytes);
   const showBar = task.status !== "completed" && task.status !== "cancelled";
+  const menu = menuActions(task);
 
   async function run(action: DownloadAction) {
     setPending(action);
@@ -123,7 +144,7 @@ export function DownloadRow({ task, onAction }: DownloadRowProps) {
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-1">
-        {availableActions(task).map((action) => {
+        {primaryActions(task).map((action) => {
           const { label, icon: Icon } = ACTION_META[action];
           return (
             <Button
@@ -139,6 +160,41 @@ export function DownloadRow({ task, onAction }: DownloadRowProps) {
             </Button>
           );
         })}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={`More actions for ${name}`}
+              title="More"
+              disabled={pending !== null}
+            >
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              onSelect={() => {
+                void navigator.clipboard.writeText(task.url);
+              }}
+            >
+              <Copy /> Copy link
+            </DropdownMenuItem>
+            {menu.length > 0 ? <DropdownMenuSeparator /> : null}
+            {menu.map((action) => {
+              const { label, icon: Icon } = ACTION_META[action];
+              return (
+                <DropdownMenuItem
+                  key={action}
+                  destructive={action === "remove"}
+                  onSelect={() => void run(action)}
+                >
+                  <Icon /> {label}
+                </DropdownMenuItem>
+              );
+            })}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </li>
   );
@@ -156,9 +212,10 @@ function StatusIcon({ task }: { task: DownloadTask }) {
     case "cancelled":
       return <X aria-hidden className={cn(base, "text-muted-foreground")} />;
     case "queued":
+      return <ArrowDownToLine aria-hidden className={cn(base, "text-muted-foreground")} />;
     case "extracting":
     case "downloading":
     case "processing":
-      return <Loader2 aria-hidden className={cn(base, "animate-spin text-muted-foreground")} />;
+      return <Loader2 aria-hidden className={cn(base, "animate-spin text-primary")} />;
   }
 }

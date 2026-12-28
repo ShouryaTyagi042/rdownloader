@@ -8,9 +8,9 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 
-use super::recovery::MISSING_HEADERS_NOTE;
+use super::recovery::{HELD_AT_STARTUP_NOTE, MISSING_HEADERS_NOTE};
 use super::*;
-use crate::download::{AddDownloadRequest, DownloadState, HttpHeader};
+use crate::download::{AddDownloadRequest, DownloadState, HttpHeader, QueuePosition};
 use crate::engine::{
     EngineAddRequest, EngineRef, EngineSnapshot, EngineTaskEvent, EngineTaskState,
 };
@@ -22,6 +22,7 @@ enum Call {
     Resume(String),
     Cancel(String),
     Forget(String),
+    Reposition(String, QueuePosition),
 }
 
 #[derive(Default)]
@@ -90,6 +91,10 @@ impl DownloadEngine for RecordingEngine {
     }
     async fn cancel(&self, r: &EngineRef) -> Result<(), EngineError> {
         self.record(Call::Cancel(r.0.clone()));
+        Ok(())
+    }
+    async fn reposition(&self, r: &EngineRef, to: QueuePosition) -> Result<(), EngineError> {
+        self.record(Call::Reposition(r.0.clone(), to));
         Ok(())
     }
     async fn forget(&self, r: &EngineRef) -> Result<(), EngineError> {
@@ -610,4 +615,258 @@ async fn engine_settings_round_trip_and_validate() {
         h.manager.update_engine_settings(bad).await,
         Err(CoreError::Validation(_))
     ));
+}
+
+#[tokio::test]
+async fn pause_all_and_resume_all_cover_every_waiting_download() {
+    let h = harness().await;
+    let a = h.manager.add(req("https://example.com/a")).await.unwrap();
+    let b = h.manager.add(req("https://example.com/b")).await.unwrap();
+    h.event(b.id, EngineTaskEvent::Started).await;
+    let done = h
+        .manager
+        .add(req("https://example.com/done"))
+        .await
+        .unwrap();
+    h.event(done.id, EngineTaskEvent::Completed).await;
+
+    assert_eq!(h.manager.pause_all().await.unwrap(), 2);
+    for id in [a.id, b.id] {
+        assert!(matches!(
+            h.manager.get(id).await.unwrap().state,
+            DownloadState::Paused { by_user: true, .. }
+        ));
+    }
+    assert!(matches!(
+        h.manager.get(done.id).await.unwrap().state,
+        DownloadState::Completed { .. }
+    ));
+
+    assert_eq!(h.manager.resume_all().await.unwrap(), 2);
+    assert_eq!(
+        h.manager.get(a.id).await.unwrap().state,
+        DownloadState::Queued
+    );
+}
+
+#[tokio::test]
+async fn moving_in_the_queue_sets_priority_and_repositions_in_the_engine() {
+    let h = harness().await;
+    let a = h.manager.add(req("https://example.com/a")).await.unwrap();
+    let b = h.manager.add(req("https://example.com/b")).await.unwrap();
+
+    let moved = h
+        .manager
+        .move_in_queue(b.id, QueuePosition::Front)
+        .await
+        .unwrap();
+    assert!(moved.priority > h.manager.get(a.id).await.unwrap().priority);
+
+    let back = h
+        .manager
+        .move_in_queue(b.id, QueuePosition::Back)
+        .await
+        .unwrap();
+    assert!(back.priority < h.manager.get(a.id).await.unwrap().priority);
+
+    let engine_ref = h.engine_ref(b.id).await.0;
+    let calls = h.engine.calls();
+    assert!(
+        calls
+            .iter()
+            .any(|c| matches!(c, Call::Reposition(r, QueuePosition::Front) if *r == engine_ref))
+    );
+    assert!(
+        calls
+            .iter()
+            .any(|c| matches!(c, Call::Reposition(r, QueuePosition::Back) if *r == engine_ref))
+    );
+}
+
+#[tokio::test]
+async fn only_waiting_downloads_can_be_moved() {
+    let h = harness().await;
+    let a = h.manager.add(req("https://example.com/a")).await.unwrap();
+    h.event(a.id, EngineTaskEvent::Started).await;
+    assert!(matches!(
+        h.manager.move_in_queue(a.id, QueuePosition::Front).await,
+        Err(CoreError::InvalidTransition(_))
+    ));
+}
+
+#[tokio::test]
+async fn adding_at_the_front_jumps_the_queue() {
+    let h = harness().await;
+    let first = h
+        .manager
+        .add(req("https://example.com/first"))
+        .await
+        .unwrap();
+    let mut urgent = req("https://example.com/urgent");
+    urgent.queue_position = Some(QueuePosition::Front);
+
+    let task = h.manager.add(urgent).await.unwrap();
+
+    assert!(task.priority > first.priority);
+    assert!(
+        h.engine
+            .calls()
+            .iter()
+            .any(|c| matches!(c, Call::Reposition(_, QueuePosition::Front)))
+    );
+}
+
+#[tokio::test]
+async fn remove_hides_finished_downloads_and_rejects_active_ones() {
+    let h = harness().await;
+    let active = h
+        .manager
+        .add(req("https://example.com/active"))
+        .await
+        .unwrap();
+    let done = h
+        .manager
+        .add(req("https://example.com/done"))
+        .await
+        .unwrap();
+    h.event(done.id, EngineTaskEvent::Completed).await;
+    let mut events = h.manager.subscribe();
+
+    h.manager.remove(done.id).await.unwrap();
+
+    assert!(matches!(events.try_recv(), Ok(ManagerEvent::Removed(id)) if id == done.id));
+    let ids: Vec<_> = h
+        .manager
+        .list()
+        .await
+        .unwrap()
+        .iter()
+        .map(|t| t.id)
+        .collect();
+    assert_eq!(ids, [active.id]);
+    assert!(matches!(
+        h.manager.remove(active.id).await,
+        Err(CoreError::Validation(_))
+    ));
+}
+
+#[tokio::test]
+async fn removing_a_failed_download_cleans_its_partial_file() {
+    let h = harness().await;
+    let task = h
+        .manager
+        .add(req("https://example.com/broken.bin"))
+        .await
+        .unwrap();
+    let engine_ref = h.engine_ref(task.id).await;
+    let partial = h.downloads.join("broken.bin");
+    std::fs::write(&partial, b"half").unwrap();
+    let mut active = snapshot(&engine_ref, EngineTaskState::Active, 4, 100);
+    active.file_path = Some(partial.clone());
+    h.engine.set_snapshot(&engine_ref, active);
+    h.event(task.id, EngineTaskEvent::Started).await;
+    h.manager.sample_progress(true).await.unwrap();
+    h.event(task.id, EngineTaskEvent::Failed).await;
+
+    h.manager.remove(task.id).await.unwrap();
+
+    assert!(!partial.exists());
+    assert!(
+        h.engine
+            .calls()
+            .iter()
+            .any(|c| matches!(c, Call::Forget(r) if *r == engine_ref.0))
+    );
+}
+
+#[tokio::test]
+async fn completed_file_requires_a_finished_download_whose_file_exists() {
+    let h = harness().await;
+    let task = h
+        .manager
+        .add(req("https://example.com/a.zip"))
+        .await
+        .unwrap();
+    assert!(matches!(
+        h.manager.completed_file(task.id).await,
+        Err(CoreError::InvalidTransition(_))
+    ));
+
+    let engine_ref = h.engine_ref(task.id).await;
+    let file = h.downloads.join("a.zip");
+    let mut done = snapshot(&engine_ref, EngineTaskState::Complete, 3, 3);
+    done.file_path = Some(file.clone());
+    h.engine.set_snapshot(&engine_ref, done);
+    h.event(task.id, EngineTaskEvent::Completed).await;
+
+    assert!(matches!(
+        h.manager.completed_file(task.id).await,
+        Err(CoreError::FileMissing(_))
+    ));
+    std::fs::write(&file, b"zip").unwrap();
+    assert_eq!(h.manager.completed_file(task.id).await.unwrap(), file);
+}
+
+#[tokio::test]
+async fn startup_can_hold_downloads_paused_but_engine_restarts_still_resume() {
+    let h = harness().await;
+    let task = h.manager.add(req("https://example.com/a")).await.unwrap();
+    h.event(task.id, EngineTaskEvent::Started).await;
+    h.manager
+        .update_engine_settings(EngineSettings {
+            resume_on_startup: false,
+            ..EngineSettings::default()
+        })
+        .await
+        .unwrap();
+
+    // App restart with resume-on-startup off.
+    let engine = Arc::new(RecordingEngine::default());
+    let manager = DownloadManager::new(h.db.clone(), engine.clone(), h.downloads.clone());
+    manager.handle_engine_event(EngineEvent::Ready).await;
+    assert_eq!(
+        manager.get(task.id).await.unwrap().state,
+        DownloadState::Paused {
+            by_user: false,
+            note: Some(HELD_AT_STARTUP_NOTE.into())
+        }
+    );
+    assert!(engine.adds()[0].start_paused);
+
+    // The user resumes; later aria2 crashes and comes back mid-session.
+    manager.resume(task.id).await.unwrap();
+    manager.handle_engine_event(EngineEvent::Ready).await;
+    assert_eq!(
+        manager.get(task.id).await.unwrap().state,
+        DownloadState::Queued
+    );
+    assert!(!engine.adds().last().unwrap().start_paused);
+}
+
+#[tokio::test]
+async fn recovery_resubmits_in_queue_order() {
+    let h = harness().await;
+    let old = h.manager.add(req("https://example.com/old")).await.unwrap();
+    let new = h.manager.add(req("https://example.com/new")).await.unwrap();
+    let urgent = h
+        .manager
+        .add(req("https://example.com/urgent"))
+        .await
+        .unwrap();
+    h.manager
+        .move_in_queue(urgent.id, QueuePosition::Front)
+        .await
+        .unwrap();
+
+    let engine = Arc::new(RecordingEngine::default());
+    let manager = DownloadManager::new(h.db.clone(), engine.clone(), h.downloads.clone());
+    manager.handle_engine_event(EngineEvent::Ready).await;
+
+    let order: Vec<_> = engine
+        .adds()
+        .iter()
+        .map(|a| a.url.path().to_owned())
+        .collect();
+    assert_eq!(order, ["/urgent", "/old", "/new"]);
+    let _ = (old, new);
 }

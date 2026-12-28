@@ -202,6 +202,21 @@ pub struct AddDownloadRequest {
     #[serde(default)]
     #[ts(optional)]
     pub origin: Option<DownloadOrigin>,
+    /// Where the download joins the queue. Defaults to the back.
+    #[serde(default)]
+    #[ts(optional)]
+    pub queue_position: Option<QueuePosition>,
+}
+
+/// A place in the download queue.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum QueuePosition {
+    /// Starts as soon as a slot is free, ahead of everything waiting.
+    Front,
+    #[default]
+    Back,
 }
 
 /// Why a download failed.
@@ -263,6 +278,9 @@ pub struct DownloadTask {
     pub origin: DownloadOrigin,
     pub created_at: DateTime<Utc>,
     pub started_at: Option<DateTime<Utc>>,
+    /// Queue order among waiting downloads: higher starts first.
+    #[ts(type = "number")]
+    pub priority: i64,
     #[serde(flatten)]
     #[ts(flatten)]
     pub state: DownloadState,

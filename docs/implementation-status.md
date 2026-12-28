@@ -1,8 +1,47 @@
 # Implementation status
 
-**Current phase:** Phase 1 complete. Phase 2 (desktop UI) is next.
+**Current phase:** Phase 2 complete. Phase 3 (Chrome extension + Native Messaging) is next.
 **Last successful verification:** 2026-12-28 on macOS (Apple Silicon), Rust 1.101.0, Node 22.16.0,
-pnpm 10.34.10, aria2 1.37.0.
+pnpm 10.34.10, aria2 1.37.0, Playwright 1.66 (WebKit).
+
+## Phase 2: Desktop application UI ✅
+
+### Completed
+
+| Requirement                                                                                                                | Where                                                                                       | Verified by                                                                       |
+| -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Sections for active, queued, completed and failed downloads                                                                | `features/downloads/model.ts` (`sections`, `GROUP_ORDER`)                                   | model tests, Playwright                                                           |
+| Progress, file size, speed, time remaining, connections                                                                    | `DownloadRow.tsx`                                                                           | Vitest, Playwright                                                                |
+| Pause/resume, cancel, retry                                                                                                | row actions → existing commands                                                             | Vitest, Playwright                                                                |
+| Open file, reveal in Finder (by id; no page permission)                                                                    | `open_download` / `reveal_download`, `DownloadManager::completed_file`                      | manager tests, IPC test, Vitest, Playwright                                       |
+| Search and filtering                                                                                                       | tabs with counts, search on name and URL, ⌘F                                                | model tests, Vitest, Playwright                                                   |
+| Global pause/resume                                                                                                        | `pause_all` / `resume_all`                                                                  | manager + IPC tests, Vitest, Playwright                                           |
+| Concurrent-download indicator, overall speed                                                                               | header summary ("1 of 3 slots in use · 512 KB/s · 2 queued")                                | Vitest, Playwright                                                                |
+| Queue management and priority                                                                                              | `move_download`, `priority` column, `aria2.changePosition`, priority-ordered recovery       | manager tests, **real-aria2 `reposition_reorders_the_waiting_queue`**, Playwright |
+| Remove from list (keeps history; never deletes finished files)                                                             | `remove_download`, migration 0003 `removed_at`                                              | repository + manager tests, Playwright                                            |
+| Add dialog: URL, file name, destination (folder picker), HTTP headers, start now / queue / paused                          | `AddDownloadDialog.tsx`, `add-request.ts`                                                   | unit tests, Vitest, Playwright                                                    |
+| Settings: download folder, concurrency, connections per server, bandwidth limit, retries, startup behaviour, engine status | `EngineSettingsForm.tsx`, `EngineSettings.resumeOnStartup`                                  | manager test (startup hold vs. mid-session restart), Vitest, Playwright           |
+| Keyboard navigation                                                                                                        | ⌘N add, ⌘F search, ⌘1–5 views, roving focus in sidebar, Esc closes dialog and clears search | Vitest, Playwright                                                                |
+| Loading, empty, error and success states                                                                                   | every screen                                                                                | Vitest                                                                            |
+
+### Verification (2026-12-28)
+
+| Check                   | Command                                            | Result                                                                                                                                                                                                      |
+| ----------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Format, typecheck, lint | `pnpm format:check && pnpm typecheck && pnpm lint` | ✅ (ESLint 0 warnings, clippy pedantic `-D warnings`)                                                                                                                                                       |
+| Rust tests              | `pnpm test:rust`                                   | ✅ 138: core 95, IPC 7, aria2 unit 21, real-aria2 11, manager end-to-end 4                                                                                                                                  |
+| TS tests                | `pnpm test:ts`                                     | ✅ 108 (94 desktop + 14 shared)                                                                                                                                                                             |
+| UI end-to-end tests     | `pnpm test:e2e`                                    | ✅ 6 Playwright tests in WebKit (test-only fake backend, ADR 0007)                                                                                                                                          |
+| Generated types fresh   | `pnpm gen:types:check`                             | ✅                                                                                                                                                                                                          |
+| Debug bundle + launch   | `pnpm build:debug`                                 | ✅ the app starts, migration 3 is applied (`removed_at` present), SIGTERM shuts it down cleanly; a 100 MB download made through the Phase 1 build was preserved and shows in Finished with Open/Reveal/More |
+
+### Phase 2 known limitations
+
+1. **Removing never deletes the downloaded file.** Moving it to the Trash needs a trash API; deferred.
+2. **Playwright drives the real UI against a fake backend** because tauri-driver doesn't support macOS. Engine behaviour is proven by the Rust tests against real aria2. Clicking through the real `.app` window is still manual.
+3. **"Start now" jumps the queue but doesn't preempt** a running download. It starts when a slot frees.
+4. **No launch-at-login option.** It would need the autostart plugin; out of scope until asked for. "Startup behaviour" currently means resuming or holding unfinished downloads.
+5. **Priority is only meaningful among waiting downloads.** Moving a download that is already transferring is rejected.
 
 ## Phase 1: Core download engine ✅
 
@@ -64,8 +103,8 @@ Phases 2–8: see [`implementation-roadmap.md`](implementation-roadmap.md).
 
 1. **Credentials headers don't survive a restart.** `Authorization`, `Cookie` and similar headers are kept in memory only, by design. After a restart, such downloads come back paused with a note.
 2. **Progress is polled once a second while downloads are in flight**, because aria2 never pushes progress. Polling stops completely when nothing is queued or downloading. Progress is written to SQLite about every 5 s and on every state change, so up to ~5 s of byte counts can be lost if the app crashes. aria2's control file still holds the true resume point.
-3. **No "remove from list"** for completed, failed or cancelled downloads yet. Failed downloads can be retried but not cancelled (the transition table has no `failed → cancelled`). This is a Phase 2 queue-management item.
-4. **No destination picker, header editor, global pause/resume, priority, open file or reveal in Finder yet.** These are Phase 2 UI items. The backend already accepts destination, headers, checksum, connections and speed limit per request.
+3. ~~No "remove from list"~~ **Resolved in Phase 2** (`remove_download`). Failed downloads still can't be _cancelled_, but they can be removed.
+4. ~~No destination picker, header editor, global pause/resume, priority, open or reveal~~ **Resolved in Phase 2.**
 5. **aria2 must be installed** (`brew install aria2`). If it is missing, the UI shows an "engine unavailable" banner and downloads stay queued. Bundling aria2 is Phase 8, after the GPL review.
 6. **Windows is untested.** Shutdown there uses `aria2.forceShutdown` (about 4 s, ADR 0005), and the 0600 permission on the config file is Unix-only.
 7. **No CI pipeline yet.** `pnpm check` is the local equivalent, and the real-aria2 tests need aria2c on the runner.

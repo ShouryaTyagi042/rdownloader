@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT d.id AS \"id!\", d.status, d.paused_by_user, d.pause_note, d.filename,\n                d.destination_dir, d.file_path, d.total_bytes, d.downloaded_bytes, d.speed_bps,\n                d.connections, d.speed_limit_bps, d.checksum, d.error_code, d.error_message,\n                d.created_at AS \"created_at: DateTime<Utc>\",\n                d.started_at AS \"started_at: DateTime<Utc>\",\n                d.completed_at AS \"completed_at: DateTime<Utc>\",\n                s.url, s.safe_headers, s.had_sensitive_headers, s.origin,\n                r.engine_ref AS \"engine_ref?\"\n              FROM downloads d\n              JOIN download_sources s ON s.download_id = d.id\n              LEFT JOIN download_engine_refs r ON r.download_id = d.id AND r.engine = 'aria2'\n              WHERE ?1 IS NULL OR d.id = ?1\n              ORDER BY d.created_at DESC",
+  "query": "SELECT d.id AS \"id!\", d.status, d.paused_by_user, d.pause_note, d.filename,\n                d.destination_dir, d.file_path, d.total_bytes, d.downloaded_bytes, d.speed_bps,\n                d.connections, d.speed_limit_bps, d.checksum, d.error_code, d.error_message,\n                d.created_at AS \"created_at: DateTime<Utc>\",\n                d.started_at AS \"started_at: DateTime<Utc>\",\n                d.completed_at AS \"completed_at: DateTime<Utc>\",\n                s.url, s.safe_headers, s.had_sensitive_headers, s.origin,\n                r.engine_ref AS \"engine_ref?\", d.priority\n              FROM downloads d\n              JOIN download_sources s ON s.download_id = d.id\n              LEFT JOIN download_engine_refs r ON r.download_id = d.id AND r.engine = 'aria2'\n              WHERE (?1 IS NULL OR d.id = ?1) AND d.removed_at IS NULL\n              ORDER BY d.created_at DESC",
   "describe": {
     "columns": [
       {
@@ -255,6 +255,17 @@
             "name": "engine_ref"
           }
         }
+      },
+      {
+        "name": "priority",
+        "ordinal": 23,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "priority"
+          }
+        }
       }
     ],
     "parameters": {
@@ -283,8 +294,9 @@
       false,
       false,
       false,
-      true
+      true,
+      false
     ]
   },
-  "hash": "e3e1ad8087d03b2175c6310e9b924bfa4db9046f5c1fe4de7f387783ec476c3d"
+  "hash": "586308668a02530dc0f93c312b2f5cf681a94c4ae423e3ef86b0e4f63a7cbbdc"
 }

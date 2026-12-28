@@ -41,6 +41,9 @@ pub enum CoreError {
 
     #[error(transparent)]
     Engine(#[from] EngineError),
+
+    #[error("the file is no longer at {}", .0.display())]
+    FileMissing(std::path::PathBuf),
 }
 
 pub type Result<T, E = CoreError> = std::result::Result<T, E>;

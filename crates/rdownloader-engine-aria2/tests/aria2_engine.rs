@@ -9,7 +9,7 @@ mod support;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use rdownloader_core::download::{Checksum, ChecksumAlgorithm};
+use rdownloader_core::download::{Checksum, ChecksumAlgorithm, QueuePosition};
 use rdownloader_core::engine::{
     DownloadEngine, EngineAddRequest, EngineEvent, EngineRef, EngineTaskEvent, EngineTaskState,
 };
@@ -316,6 +316,53 @@ async fn resumes_from_the_partial_file_after_an_engine_restart() {
         server.ranges()
     );
     second.shutdown().await;
+}
+
+#[tokio::test]
+async fn reposition_reorders_the_waiting_queue() {
+    let env = Env::new();
+    let server = serve(payload(2 * 1024 * 1024), Some(Duration::from_millis(20))).await;
+    let (engine, mut rx) = env.engine().await;
+    engine
+        .apply_settings(&EngineSettings {
+            max_concurrent_downloads: 1,
+            ..EngineSettings::default()
+        })
+        .await
+        .unwrap();
+
+    let mut refs = Vec::new();
+    for name in ["a.bin", "b.bin", "c.bin"] {
+        let mut request = env.request(&engine, &server.url("/file.bin"));
+        request.filename = Some(name.into());
+        refs.push(request.engine_ref.clone());
+        engine.add(request).await.unwrap();
+    }
+    wait_for(
+        &mut rx,
+        TRANSFER,
+        is_task(&refs[0], EngineTaskEvent::Started),
+    )
+    .await;
+
+    // Queue is [b, c]; move c to the front.
+    engine
+        .reposition(&refs[2], QueuePosition::Front)
+        .await
+        .unwrap();
+    engine.cancel(&refs[0]).await.unwrap();
+
+    wait_for(
+        &mut rx,
+        TRANSFER,
+        is_task(&refs[2], EngineTaskEvent::Started),
+    )
+    .await;
+    assert_eq!(
+        engine.status(&refs[1]).await.unwrap().state,
+        EngineTaskState::Waiting
+    );
+    engine.shutdown().await;
 }
 
 #[tokio::test]

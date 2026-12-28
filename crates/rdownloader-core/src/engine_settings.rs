@@ -26,6 +26,9 @@ pub struct EngineSettings {
     pub max_tries: u32,
     /// Seconds to wait between attempts.
     pub retry_wait_secs: u32,
+    /// Resume unfinished downloads when the app starts. When off, they come
+    /// back paused. (A mid-session engine restart always resumes.)
+    pub resume_on_startup: bool,
     /// Where downloads go when the request doesn't say. `None` = the OS
     /// Downloads folder.
     pub default_download_dir: Option<String>,
@@ -41,6 +44,7 @@ impl Default for EngineSettings {
             max_overall_download_limit_bps: 0,
             max_tries: 5,
             retry_wait_secs: 10,
+            resume_on_startup: true,
             default_download_dir: None,
         }
     }

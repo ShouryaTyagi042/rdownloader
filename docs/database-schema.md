@@ -59,6 +59,11 @@ fact that they existed is recorded.
 Append-only: `from_status`, `to_status`, `at`, `detail` (e.g. "paused by user", "engine restarted;
 resubmitted"). Indexed on `(download_id, at)`. Written in the same transaction as each status change.
 
+### Migration 0003: queue and removal
+
+- `downloads.removed_at` (TEXT, nullable): set by "Remove from list". Removed rows are excluded from every query but keep their history (a `removed from list` history entry is added).
+- Index `idx_downloads_queue (priority DESC, created_at)`. `priority` (higher runs first) is set by "Move to top/bottom" and "Start now", and orders resubmission after a restart.
+
 ## Planned tables
 
 | Table            | Phase | Purpose                                                                                      |

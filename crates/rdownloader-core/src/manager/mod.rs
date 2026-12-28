@@ -7,6 +7,7 @@
 
 mod engine_events;
 mod files;
+mod queue;
 mod recovery;
 #[cfg(test)]
 mod tests;
@@ -22,7 +23,7 @@ use tokio::task::JoinHandle;
 use crate::db::Database;
 use crate::download::{
     AddDownloadRequest, DownloadError, DownloadId, DownloadState, DownloadTask, GlobalStats,
-    HttpHeader, ProgressUpdate,
+    HttpHeader, ProgressUpdate, QueuePosition,
 };
 use crate::engine::{
     DownloadEngine, EngineAddRequest, EngineError, EngineEvent, EngineHealth, EngineKind,
@@ -52,6 +53,8 @@ pub enum ManagerEvent {
         stats: GlobalStats,
     },
     Engine(EngineHealth),
+    /// A download was removed from the list.
+    Removed(DownloadId),
 }
 
 #[derive(Clone)]
@@ -73,6 +76,9 @@ struct Inner {
     ops: tokio::sync::Mutex<()>,
     shutdown: watch::Sender<bool>,
     background: Mutex<Vec<JoinHandle<()>>>,
+    /// False until the engine has been ready once; distinguishes app startup
+    /// from a mid-session engine restart.
+    started: std::sync::atomic::AtomicBool,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -96,6 +102,7 @@ impl DownloadManager {
                 ops: tokio::sync::Mutex::new(()),
                 shutdown,
                 background: Mutex::new(Vec::new()),
+                started: std::sync::atomic::AtomicBool::new(false),
             }),
         }
     }
@@ -184,15 +191,30 @@ impl DownloadManager {
             })
             .await;
         self.after_submit(id, result).await?;
+        if request.queue_position == Some(QueuePosition::Front) {
+            self.move_locked(id, QueuePosition::Front).await?;
+        }
         tracing::info!(%id, "download added");
         self.publish(id).await
     }
 
     pub async fn pause(&self, id: DownloadId) -> Result<DownloadTask> {
         let _guard = self.inner.ops.lock().await;
+        self.pause_locked(id).await?;
+        self.publish(id).await
+    }
+
+    pub async fn resume(&self, id: DownloadId) -> Result<DownloadTask> {
+        let _guard = self.inner.ops.lock().await;
+        self.resume_locked(id).await?;
+        self.publish(id).await
+    }
+
+    /// Pauses one download. Caller holds `ops`. Already paused is a no-op.
+    async fn pause_locked(&self, id: DownloadId) -> Result<()> {
         let record = self.inner.repo.get(id).await?;
         match record.status {
-            TaskStatus::Paused => return self.publish(id).await,
+            TaskStatus::Paused => return Ok(()),
             TaskStatus::Queued | TaskStatus::Extracting | TaskStatus::Downloading => {}
             from => return Err(invalid(from, TaskStatus::Paused)),
         }
@@ -214,11 +236,11 @@ impl DownloadManager {
             .transition(id, TaskStatus::Paused, &ctx)
             .await?;
         lock(&self.inner.live).remove(&id);
-        self.publish(id).await
+        Ok(())
     }
 
-    pub async fn resume(&self, id: DownloadId) -> Result<DownloadTask> {
-        let _guard = self.inner.ops.lock().await;
+    /// Resumes one paused download. Caller holds `ops`.
+    async fn resume_locked(&self, id: DownloadId) -> Result<()> {
         let record = self.inner.repo.get(id).await?;
         if record.status != TaskStatus::Paused {
             return Err(invalid(record.status, TaskStatus::Queued));
@@ -244,7 +266,7 @@ impl DownloadManager {
             let result = self.submit_record(&record, false).await;
             self.after_submit(id, result).await?;
         }
-        self.publish(id).await
+        Ok(())
     }
 
     pub async fn cancel(&self, id: DownloadId) -> Result<DownloadTask> {

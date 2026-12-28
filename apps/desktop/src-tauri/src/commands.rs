@@ -3,11 +3,14 @@
 //! Commands are generic over the Tauri runtime so tests can drive them
 //! through Tauri's mock runtime with real IPC requests.
 
-use rdownloader_core::download::{AddDownloadRequest, DownloadId, DownloadTask, GlobalStats};
+use rdownloader_core::download::{
+    AddDownloadRequest, DownloadId, DownloadTask, GlobalStats, QueuePosition,
+};
 use rdownloader_core::engine::EngineHealth;
 use rdownloader_core::engine_settings::EngineSettings;
 use rdownloader_core::ipc::{AppInfo, IpcError};
 use tauri::{AppHandle, Runtime, State};
+use tauri_plugin_opener::OpenerExt;
 
 use crate::state::AppState;
 
@@ -96,6 +99,57 @@ pub async fn update_engine_settings(
     Ok(state.manager.update_engine_settings(settings).await?)
 }
 
+#[tauri::command]
+pub async fn remove_download(state: State<'_, AppState>, id: DownloadId) -> CommandResult<()> {
+    Ok(state.manager.remove(id).await?)
+}
+
+#[tauri::command]
+pub async fn pause_all(state: State<'_, AppState>) -> CommandResult<u32> {
+    Ok(state.manager.pause_all().await?)
+}
+
+#[tauri::command]
+pub async fn resume_all(state: State<'_, AppState>) -> CommandResult<u32> {
+    Ok(state.manager.resume_all().await?)
+}
+
+#[tauri::command]
+pub async fn move_download(
+    state: State<'_, AppState>,
+    id: DownloadId,
+    position: QueuePosition,
+) -> CommandResult<DownloadTask> {
+    Ok(state.manager.move_in_queue(id, position).await?)
+}
+
+/// Opens a completed download with its default app. Takes an id, never a
+/// path, so the page can't open arbitrary files.
+#[tauri::command]
+pub async fn open_download<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    id: DownloadId,
+) -> CommandResult<()> {
+    let path = state.manager.completed_file(id).await?;
+    app.opener()
+        .open_path(path.to_string_lossy(), None::<&str>)
+        .map_err(|e| IpcError::internal(format!("could not open the file: {e}")))
+}
+
+/// Shows a completed download in Finder (Explorer on Windows).
+#[tauri::command]
+pub async fn reveal_download<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    id: DownloadId,
+) -> CommandResult<()> {
+    let path = state.manager.completed_file(id).await?;
+    app.opener()
+        .reveal_item_in_dir(path)
+        .map_err(|e| IpcError::internal(format!("could not reveal the file: {e}")))
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -153,6 +207,11 @@ mod tests {
                 pause_download,
                 get_engine_settings,
                 update_engine_settings,
+                remove_download,
+                pause_all,
+                resume_all,
+                move_download,
+                open_download,
             ])
             .build(mock_context(noop_assets()))
             .unwrap();
@@ -245,6 +304,50 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err["code"], "NOT_FOUND");
+    }
+
+    #[test]
+    fn queue_commands_over_ipc() {
+        let f = fixture();
+        let a = invoke(
+            &f.webview,
+            "add_download",
+            json!({ "request": { "url": "https://example.com/a" } }),
+        )
+        .unwrap();
+        let b = invoke(
+            &f.webview,
+            "add_download",
+            json!({ "request": { "url": "https://example.com/b" } }),
+        )
+        .unwrap();
+
+        let moved = invoke(
+            &f.webview,
+            "move_download",
+            json!({ "id": b["id"], "position": "front" }),
+        )
+        .unwrap();
+        assert!(moved["priority"].as_i64() > a["priority"].as_i64());
+
+        assert_eq!(invoke(&f.webview, "pause_all", json!({})).unwrap(), 2);
+        assert_eq!(invoke(&f.webview, "resume_all", json!({})).unwrap(), 2);
+
+        let err = invoke(&f.webview, "remove_download", json!({ "id": a["id"] })).unwrap_err();
+        assert_eq!(err["code"], "VALIDATION");
+    }
+
+    #[test]
+    fn open_refuses_downloads_that_are_not_finished() {
+        let f = fixture();
+        let a = invoke(
+            &f.webview,
+            "add_download",
+            json!({ "request": { "url": "https://example.com/a" } }),
+        )
+        .unwrap();
+        let err = invoke(&f.webview, "open_download", json!({ "id": a["id"] })).unwrap_err();
+        assert_eq!(err["code"], "INVALID_STATE");
     }
 
     #[test]

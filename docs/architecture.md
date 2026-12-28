@@ -64,6 +64,18 @@ React UI ── lib/ipc/commands.ts ──invoke──► src-tauri/commands.rs 
   - If the app is killed, aria2 exits on its own (`stop-with-process`).
 - **UI:** the Downloads screen shows live progress, speed, ETA, size and state-specific actions, plus an engine-health banner and an add form. Settings has an engine settings form.
 
+## What Phase 2 added
+
+- **Downloads screen:**
+  - sections: Downloading / Queued (in queue order) / Failed / Finished
+  - filter tabs with counts, and search on name and URL (⌘F)
+  - header summary (slots in use, total speed, queued, paused) with Pause all / Resume all
+  - row actions plus a More menu: copy link, move to top/bottom, remove
+- **Add dialog** (⌘N): URL, file name, folder picker, Start now / Add to queue / Add paused, header editor with a warning about sign-in headers, and checksum, connections and speed limit.
+- **Settings:** download folder picker, resume-on-startup toggle, engine status, and the engine limits.
+- **Open and reveal** run in Rust by download id; the page has no opener permission (ADR 0007).
+- **UI end-to-end tests:** Playwright in WebKit against a test-only fake backend (`apps/desktop/tests/e2e`).
+
 ## Crate and package boundaries
 
 ```text
@@ -119,3 +131,4 @@ Recorded as ADRs in [`adr/`](adr/):
 4. [SQLx compile-time queries in offline mode](adr/0004-sqlx-offline-mode.md)
 5. [aria2 process, RPC security and shutdown](adr/0005-aria2-process-and-rpc.md)
 6. [The database is the source of truth; the app owns engine IDs](adr/0006-database-is-source-of-truth.md)
+7. [Open/reveal by id only, and UI end-to-end tests in WebKit](adr/0007-ui-capabilities-and-e2e-testing.md)

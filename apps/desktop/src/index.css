@@ -43,6 +43,19 @@
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 }
 
+@keyframes rd-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rd-pop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 6px)) scale(0.98);
+  }
+}
+
 @layer base {
   * {
     border-color: var(--color-border);

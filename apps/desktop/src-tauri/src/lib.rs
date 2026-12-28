@@ -20,6 +20,8 @@ pub fn run() {
     init_tracing();
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let state = tauri::async_runtime::block_on(AppState::initialise(app.handle()))?;
             tauri::async_runtime::spawn(forward_events(
@@ -42,6 +44,12 @@ pub fn run() {
             commands::global_stats,
             commands::get_engine_settings,
             commands::update_engine_settings,
+            commands::remove_download,
+            commands::pause_all,
+            commands::resume_all,
+            commands::move_download,
+            commands::open_download,
+            commands::reveal_download,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build the RDownloader application");
@@ -68,6 +76,7 @@ async fn forward_events<R: Runtime>(
                 app.emit(events::PROGRESS, ProgressEvent { updates, stats })
             }
             Ok(ManagerEvent::Engine(health)) => app.emit(events::ENGINE, health),
+            Ok(ManagerEvent::Removed(id)) => app.emit(events::REMOVED, id),
             Err(RecvError::Lagged(skipped)) => {
                 tracing::debug!(skipped, "UI event relay lagged");
                 continue;

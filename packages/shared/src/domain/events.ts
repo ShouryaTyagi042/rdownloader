@@ -3,4 +3,5 @@ export const EVENTS = {
   task: "downloads://task",
   progress: "downloads://progress",
   engine: "engine://health",
+  removed: "downloads://removed",
 } as const;

@@ -33,6 +33,8 @@ pub enum ValidationError {
     Header(String),
     #[error("checksum is not valid: {0}")]
     Checksum(String),
+    #[error("a {0} download can't be removed; pause or cancel it first")]
+    NotRemovable(&'static str),
     #[error("{field} must be between {min} and {max}")]
     OutOfRange {
         field: &'static str,

@@ -36,6 +36,7 @@ pub mod events {
     pub const TASK: &str = "downloads://task";
     pub const PROGRESS: &str = "downloads://progress";
     pub const ENGINE: &str = "engine://health";
+    pub const REMOVED: &str = "downloads://removed";
 }
 
 /// Machine-readable error category for the UI.
@@ -78,7 +79,7 @@ impl From<CoreError> for IpcError {
             CoreError::Database(_) | CoreError::Migration(_) => IpcErrorCode::Database,
             CoreError::InvalidTransition(_) => IpcErrorCode::InvalidState,
             CoreError::Validation(_) => IpcErrorCode::Validation,
-            CoreError::NotFound(_) => IpcErrorCode::NotFound,
+            CoreError::NotFound(_) | CoreError::FileMissing(_) => IpcErrorCode::NotFound,
             CoreError::Engine(EngineError::Unavailable(_)) => IpcErrorCode::EngineUnavailable,
             CoreError::Engine(_) => IpcErrorCode::Engine,
             CoreError::Corrupt(_)

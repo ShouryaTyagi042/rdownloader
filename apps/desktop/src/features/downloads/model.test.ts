@@ -6,8 +6,15 @@ import {
   applyProgress,
   availableActions,
   displayName,
+  filterCounts,
   fromList,
   groupOf,
+  matchesSearch,
+  menuActions,
+  primaryActions,
+  queueSummary,
+  remove,
+  sections,
   upsert,
 } from "./model";
 
@@ -23,6 +30,7 @@ function task(overrides: Partial<DownloadTask> = {}): DownloadTask {
     origin: "manual",
     createdAt: "2026-12-28T00:00:00Z",
     startedAt: null,
+    priority: 0,
     status: "queued",
     ...overrides,
   } as DownloadTask;
@@ -80,23 +88,74 @@ describe("displayName", () => {
   });
 });
 
-describe("availableActions", () => {
+describe("actions", () => {
   it.each([
-    ["queued", ["pause", "cancel"]],
-    ["downloading", ["pause", "cancel"]],
-    ["paused", ["resume", "cancel"]],
-    ["failed", ["retry"]],
-    ["completed", []],
-    ["cancelled", []],
-  ] as const)("%s → %p", (status, actions) => {
-    expect(availableActions(task({ status }))).toEqual(actions);
+    ["queued", ["pause", "cancel"], ["moveTop", "moveBottom"]],
+    ["downloading", ["pause", "cancel"], []],
+    ["paused", ["resume", "cancel"], ["moveTop", "moveBottom"]],
+    ["failed", ["retry"], ["remove"]],
+    ["completed", ["open", "reveal"], ["remove"]],
+    ["cancelled", [], ["remove"]],
+  ] as const)("%s → buttons %p, menu %p", (status, buttons, menu) => {
+    const t = task({ status });
+    expect(primaryActions(t)).toEqual(buttons);
+    expect(menuActions(t)).toEqual(menu);
+    expect(availableActions(t)).toEqual([...buttons, ...menu]);
   });
 });
 
-describe("groupOf", () => {
-  it("separates finished downloads from active ones", () => {
-    expect(groupOf(task({ status: "paused" }))).toBe("active");
-    expect(groupOf(task({ status: "failed" }))).toBe("active");
+describe("groups, filters and search", () => {
+  const all = fromList([
+    task({ id: "d", status: "downloading", filename: "movie.mkv" }),
+    task({ id: "q1", status: "queued", priority: 0, createdAt: "2026-12-28T01:00:00Z" }),
+    task({ id: "q2", status: "paused", priority: 5, createdAt: "2026-12-28T02:00:00Z" }),
+    task({ id: "q3", status: "queued", priority: 0, createdAt: "2026-12-28T00:00:00Z" }),
+    task({ id: "f", status: "failed" }),
+    task({ id: "c", status: "completed", filename: "notes.pdf" }),
+    task({ id: "x", status: "cancelled" }),
+  ]);
+
+  it("assigns every status to one group", () => {
+    expect(groupOf(task({ status: "downloading" }))).toBe("active");
+    expect(groupOf(task({ status: "paused" }))).toBe("queued");
+    expect(groupOf(task({ status: "failed" }))).toBe("failed");
     expect(groupOf(task({ status: "cancelled" }))).toBe("finished");
+  });
+
+  it("orders sections and sorts the queue by priority, then age", () => {
+    const result = sections(all, "all", "");
+    expect(result.map((s) => s.group)).toEqual(["active", "queued", "failed", "finished"]);
+    expect(result[1]?.tasks.map((t) => t.id)).toEqual(["q2", "q3", "q1"]);
+  });
+
+  it("filters by tab", () => {
+    expect(sections(all, "completed", "").flatMap((s) => s.tasks.map((t) => t.id))).toEqual(["c"]);
+    expect(sections(all, "failed", "").flatMap((s) => s.tasks.map((t) => t.id))).toEqual([
+      "f",
+      "x",
+    ]);
+  });
+
+  it("counts every tab", () => {
+    expect(filterCounts(all)).toEqual({ all: 7, active: 1, queued: 3, completed: 1, failed: 2 });
+  });
+
+  it("searches name and URL, case-insensitively", () => {
+    expect(matchesSearch(task({ filename: "Movie.MKV" }), "movie")).toBe(true);
+    expect(matchesSearch(task(), "example.com/files")).toBe(true);
+    expect(matchesSearch(task(), "nothing")).toBe(false);
+    expect(matchesSearch(task(), "   ")).toBe(true);
+    expect(sections(all, "all", "notes").flatMap((s) => s.tasks.map((t) => t.id))).toEqual(["c"]);
+  });
+
+  it("summarises the queue", () => {
+    expect(queueSummary(all)).toEqual({ downloading: 1, waiting: 2, paused: 1 });
+  });
+
+  it("removes downloads", () => {
+    const next = remove(all, "f");
+    expect(next.order).not.toContain("f");
+    expect(next.byId.f).toBeUndefined();
+    expect(remove(next, "missing")).toBe(next);
   });
 });

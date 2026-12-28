@@ -1,5 +1,6 @@
 import {
   EVENTS,
+  type DownloadId,
   type DownloadTask,
   type EngineHealth,
   type ProgressEvent,
@@ -22,6 +23,12 @@ export function onProgress(handler: (progress: ProgressEvent) => void): Promise<
 
 export function onEngineHealth(handler: (health: EngineHealth) => void): Promise<UnlistenFn> {
   return listen<EngineHealth>(EVENTS.engine, (event) => {
+    handler(event.payload);
+  });
+}
+
+export function onRemoved(handler: (id: DownloadId) => void): Promise<UnlistenFn> {
+  return listen<DownloadId>(EVENTS.removed, (event) => {
     handler(event.payload);
   });
 }

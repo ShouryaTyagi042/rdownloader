@@ -10,7 +10,11 @@ export type DownloadTask = { id: DownloadId, url: string,
 /**
  * Final file name once known (requested name, or the one aria2 chose).
  */
-filename: string | null, destinationDir: string, filePath: string | null, totalBytes: number | null, downloadedBytes: number, origin: DownloadOrigin, createdAt: string, startedAt: string | null, } & ({ "status": "queued" } | { "status": "extracting" } | { "status": "downloading", speedBps: number, connections: number, } | { "status": "processing" } | { "status": "completed", completedAt: string, } | { "status": "paused", 
+filename: string | null, destinationDir: string, filePath: string | null, totalBytes: number | null, downloadedBytes: number, origin: DownloadOrigin, createdAt: string, startedAt: string | null, 
+/**
+ * Queue order among waiting downloads: higher starts first.
+ */
+priority: number, } & ({ "status": "queued" } | { "status": "extracting" } | { "status": "downloading", speedBps: number, connections: number, } | { "status": "processing" } | { "status": "completed", completedAt: string, } | { "status": "paused", 
 /**
  * False when the app paused it (e.g. after a restart it could not
  * safely resume).

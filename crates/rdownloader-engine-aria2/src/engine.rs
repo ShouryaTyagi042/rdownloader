@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use rdownloader_core::download::GlobalStats;
+use rdownloader_core::download::{GlobalStats, QueuePosition};
 use rdownloader_core::engine::{
     DownloadEngine, EngineAddRequest, EngineError, EngineEvent, EngineHealth, EngineKind,
     EngineRef, EngineSnapshot,
@@ -231,6 +231,23 @@ impl DownloadEngine for Aria2Engine {
         self.call("aria2.forceRemove", vec![json!(engine_ref.as_str())])
             .await
             .map(|_| ())
+    }
+
+    async fn reposition(
+        &self,
+        engine_ref: &EngineRef,
+        position: QueuePosition,
+    ) -> Result<(), EngineError> {
+        let how = match position {
+            QueuePosition::Front => "POS_SET",
+            QueuePosition::Back => "POS_END",
+        };
+        self.call(
+            "aria2.changePosition",
+            vec![json!(engine_ref.as_str()), json!(0), json!(how)],
+        )
+        .await
+        .map(|_| ())
     }
 
     async fn forget(&self, engine_ref: &EngineRef) -> Result<(), EngineError> {

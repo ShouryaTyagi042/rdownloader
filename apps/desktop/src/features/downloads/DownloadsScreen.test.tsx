@@ -1,13 +1,27 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { App } from "@/app/App";
-import { CommandError, addDownload, pauseDownload, retryDownload } from "@/lib/ipc/commands";
+import {
+  CommandError,
+  addDownload,
+  listDownloads,
+  moveDownload,
+  openDownload,
+  pauseAll,
+  pauseDownload,
+  removeDownload,
+  resumeAll,
+  retryDownload,
+  revealDownload,
+} from "@/lib/ipc/commands";
+import { pickFolder } from "@/lib/ipc/dialog";
 import { installBackend, makeTask } from "@/test/backend";
 
 vi.mock("@/lib/ipc/commands");
 vi.mock("@/lib/ipc/events");
+vi.mock("@/lib/ipc/dialog");
 
 const ID = "00000000-0000-4000-8000-000000000001";
 
@@ -17,8 +31,15 @@ function row(name: string) {
   return within(item);
 }
 
-describe("Downloads screen", () => {
-  it("lists downloads with size, speed, ETA and percentage", async () => {
+async function renderLoaded() {
+  render(<App />);
+  await waitFor(() => {
+    expect(screen.queryByText("Loading downloads…")).not.toBeInTheDocument();
+  });
+}
+
+describe("Downloads screen: list and live updates", () => {
+  it("shows size, speed, ETA, percentage and connections", async () => {
     installBackend({
       tasks: [
         makeTask({
@@ -30,22 +51,20 @@ describe("Downloads screen", () => {
         }),
       ],
     });
-    render(<App />);
+    await renderLoaded();
 
     await screen.findByText("archive.zip");
     const r = row("archive.zip");
-    expect(r.getByText(/250 B of 1000 B/)).toBeInTheDocument();
-    expect(r.getByText(/100 B\/s/)).toBeInTheDocument();
-    expect(r.getByText(/8s left/)).toBeInTheDocument();
+    expect(r.getByText(/250 B of 1000 B · 100 B\/s · 8s left · 4 connections/)).toBeInTheDocument();
     expect(r.getByText("25%")).toBeInTheDocument();
     expect(r.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "25");
   });
 
-  it("applies live progress events", async () => {
+  it("applies live progress and shows slots and speed in the header", async () => {
     const backend = installBackend({
       tasks: [makeTask({ status: "downloading", speedBps: 0, connections: 0 })],
     });
-    render(<App />);
+    await renderLoaded();
     await screen.findByText("archive.zip");
 
     act(() => {
@@ -58,40 +77,122 @@ describe("Downloads screen", () => {
     });
 
     expect(row("archive.zip").getByText("50%")).toBeInTheDocument();
-    expect(screen.getByText("1 downloading · 2.0 KB/s")).toBeInTheDocument();
+    expect(screen.getByText("1 of 3 slots in use · 2.0 KB/s")).toBeInTheDocument();
   });
 
-  it("shows downloads that arrive as events", async () => {
+  it("adds and removes rows from backend events", async () => {
     const backend = installBackend();
-    render(<App />);
+    await renderLoaded();
     await screen.findByText("No downloads yet");
 
     act(() => {
       backend.emitTask(makeTask({ filename: "from-event.iso" }));
     });
+    expect(screen.getByRole("region", { name: "Queued" })).toBeInTheDocument();
 
-    expect(screen.getByText("from-event.iso")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "In progress" })).toBeInTheDocument();
+    act(() => {
+      backend.emitRemoved(ID);
+    });
+    expect(screen.queryByText("from-event.iso")).not.toBeInTheDocument();
   });
 
+  it("shows a load error instead of an empty list", async () => {
+    installBackend();
+    vi.mocked(listDownloads).mockRejectedValue(
+      new CommandError({ code: "DATABASE", message: "database is locked" }),
+    );
+    render(<App />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("database is locked");
+  });
+
+  it("warns when the engine is unavailable", async () => {
+    installBackend({ health: { state: "unavailable", reason: "aria2c was not found" } });
+    render(<App />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("aria2c was not found");
+  });
+});
+
+describe("Downloads screen: filters and search", () => {
+  const tasks = [
+    makeTask({
+      id: "a",
+      filename: "movie.mkv",
+      status: "downloading",
+      speedBps: 1,
+      connections: 1,
+    }),
+    makeTask({
+      id: "b",
+      filename: "notes.pdf",
+      status: "completed",
+      completedAt: "2026-12-28T10:00:00Z",
+    }),
+    makeTask({
+      id: "c",
+      filename: "broken.zip",
+      status: "failed",
+      error: { code: "aria2:3", message: "The file was not found on the server." },
+    }),
+  ];
+
+  it("filters by tab and shows counts", async () => {
+    const user = userEvent.setup();
+    installBackend({ tasks });
+    await renderLoaded();
+    await screen.findByText("movie.mkv");
+
+    expect(screen.getByRole("tab", { name: "All 3" })).toHaveAttribute("aria-selected", "true");
+    await user.click(screen.getByRole("tab", { name: "Completed 1" }));
+
+    expect(screen.getByText("notes.pdf")).toBeInTheDocument();
+    expect(screen.queryByText("movie.mkv")).not.toBeInTheDocument();
+  });
+
+  it("searches by name and explains an empty result", async () => {
+    const user = userEvent.setup();
+    installBackend({ tasks });
+    await renderLoaded();
+    await screen.findByText("movie.mkv");
+
+    await user.type(screen.getByRole("searchbox", { name: "Search downloads" }), "notes");
+    expect(screen.getByText("notes.pdf")).toBeInTheDocument();
+    expect(screen.queryByText("broken.zip")).not.toBeInTheDocument();
+
+    await user.clear(screen.getByRole("searchbox"));
+    await user.type(screen.getByRole("searchbox"), "zzz");
+    expect(screen.getByText("Nothing matches")).toBeInTheDocument();
+  });
+
+  it("focuses search with ⌘F and clears it with Escape", async () => {
+    const user = userEvent.setup();
+    installBackend({ tasks });
+    await renderLoaded();
+    await screen.findByText("movie.mkv");
+
+    await user.keyboard("{Meta>}f{/Meta}");
+    const search = screen.getByRole("searchbox");
+    expect(search).toHaveFocus();
+    await user.keyboard("pdf{Escape}");
+    expect(search).toHaveValue("");
+  });
+});
+
+describe("Downloads screen: actions", () => {
   it("pauses through the backend and reflects the new state", async () => {
     const user = userEvent.setup();
-    installBackend({
-      tasks: [makeTask({ status: "downloading", speedBps: 10, connections: 1 })],
-    });
+    installBackend({ tasks: [makeTask({ status: "downloading", speedBps: 10, connections: 1 })] });
     vi.mocked(pauseDownload).mockResolvedValue(
       makeTask({ status: "paused", byUser: true, note: null }),
     );
-    render(<App />);
+    await renderLoaded();
 
     await user.click(await screen.findByRole("button", { name: "Pause archive.zip" }));
 
     expect(pauseDownload).toHaveBeenCalledWith(ID);
     expect(await screen.findByRole("button", { name: "Resume archive.zip" })).toBeInTheDocument();
-    expect(row("archive.zip").getByText(/^Paused/)).toBeInTheDocument();
   });
 
-  it("shows why a download failed and offers retry", async () => {
+  it("retries a failed download and shows why it failed", async () => {
     const user = userEvent.setup();
     installBackend({
       tasks: [
@@ -102,14 +203,15 @@ describe("Downloads screen", () => {
       ],
     });
     vi.mocked(retryDownload).mockResolvedValue(makeTask({ status: "queued" }));
-    render(<App />);
+    await renderLoaded();
 
     expect(await screen.findByText("The file was not found on the server.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Retry archive.zip" }));
     expect(retryDownload).toHaveBeenCalledWith(ID);
   });
 
-  it("separates finished downloads and offers no actions on them", async () => {
+  it("opens and reveals completed downloads by id", async () => {
+    const user = userEvent.setup();
     installBackend({
       tasks: [
         makeTask({
@@ -119,77 +221,155 @@ describe("Downloads screen", () => {
         }),
       ],
     });
-    render(<App />);
+    vi.mocked(openDownload).mockResolvedValue(undefined);
+    vi.mocked(revealDownload).mockResolvedValue(undefined);
+    await renderLoaded();
 
-    const finished = await screen.findByRole("region", { name: "Finished" });
-    expect(within(finished).getByText("archive.zip")).toBeInTheDocument();
-    expect(within(finished).queryAllByRole("button")).toHaveLength(0);
+    await user.click(await screen.findByRole("button", { name: "Open archive.zip" }));
+    await user.click(screen.getByRole("button", { name: "Show in Finder archive.zip" }));
+
+    expect(openDownload).toHaveBeenCalledWith(ID);
+    expect(revealDownload).toHaveBeenCalledWith(ID);
   });
 
-  it("adds a download from the form", async () => {
+  it("shows a row-level error when opening fails", async () => {
+    const user = userEvent.setup();
+    installBackend({
+      tasks: [makeTask({ status: "completed", completedAt: "2026-12-28T10:01:00Z" })],
+    });
+    vi.mocked(openDownload).mockRejectedValue(
+      new CommandError({ code: "NOT_FOUND", message: "the file is no longer at /dl/archive.zip" }),
+    );
+    await renderLoaded();
+
+    await user.click(await screen.findByRole("button", { name: "Open archive.zip" }));
+    expect(await row("archive.zip").findByRole("alert")).toHaveTextContent("no longer at");
+  });
+
+  it("removes a finished download from the More menu", async () => {
+    const user = userEvent.setup();
+    installBackend({
+      tasks: [makeTask({ status: "cancelled" })],
+    });
+    vi.mocked(removeDownload).mockResolvedValue(undefined);
+    await renderLoaded();
+
+    await user.click(await screen.findByRole("button", { name: "More actions for archive.zip" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Remove from list" }));
+
+    expect(removeDownload).toHaveBeenCalledWith(ID);
+    expect(await screen.findByText("No downloads yet")).toBeInTheDocument();
+  });
+
+  it("moves a queued download to the top of the queue", async () => {
+    const user = userEvent.setup();
+    installBackend({ tasks: [makeTask({ status: "queued" })] });
+    vi.mocked(moveDownload).mockResolvedValue(makeTask({ status: "queued", priority: 1 }));
+    await renderLoaded();
+
+    await user.click(await screen.findByRole("button", { name: "More actions for archive.zip" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Move to top of queue" }));
+
+    expect(moveDownload).toHaveBeenCalledWith(ID, "front");
+  });
+
+  it("pauses and resumes everything from the header", async () => {
+    const user = userEvent.setup();
+    installBackend({
+      tasks: [
+        makeTask({ id: "a", status: "downloading", speedBps: 1, connections: 1 }),
+        makeTask({ id: "b", filename: "b.bin", status: "paused", byUser: true, note: null }),
+      ],
+    });
+    vi.mocked(pauseAll).mockResolvedValue(1);
+    vi.mocked(resumeAll).mockResolvedValue(1);
+    await renderLoaded();
+
+    await user.click(await screen.findByRole("button", { name: "Pause all" }));
+    await user.click(screen.getByRole("button", { name: "Resume all" }));
+
+    expect(pauseAll).toHaveBeenCalledOnce();
+    expect(resumeAll).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Add download dialog", () => {
+  it("opens with ⌘N and sends a full request", async () => {
     const user = userEvent.setup();
     installBackend();
     vi.mocked(addDownload).mockResolvedValue(makeTask({ filename: "new.bin" }));
-    render(<App />);
+    vi.mocked(pickFolder).mockResolvedValue("/Users/me/Movies");
+    await renderLoaded();
     await screen.findByText("No downloads yet");
 
-    await user.click(screen.getByRole("button", { name: "Add download" }));
-    await user.type(screen.getByLabelText("URL"), "https://example.com/new.bin");
-    await user.type(screen.getByLabelText(/File name/), "new.bin");
-    await user.click(screen.getByRole("button", { name: "Add" }));
+    await user.keyboard("{Meta>}n{/Meta}");
+    const dialog = await screen.findByRole("dialog", { name: "Add download" });
+    const d = within(dialog);
+    await user.type(d.getByLabelText("URL"), "https://example.com/new.bin");
+    await user.type(d.getByLabelText(/File name/), "new.bin");
+    await user.click(d.getByRole("button", { name: "Choose folder" }));
+    await user.click(d.getByRole("radio", { name: /Start now/ }));
+    await user.click(d.getByText("HTTP headers and advanced options"));
+    await user.click(d.getByRole("button", { name: "Add header" }));
+    await user.type(d.getByLabelText("Header 1 name"), "Referer");
+    await user.type(d.getByLabelText("Header 1 value"), "https://example.com/");
+    await user.type(d.getByLabelText(/Speed limit/), "256");
+    await user.click(d.getByRole("button", { name: "Add download" }));
 
     expect(addDownload).toHaveBeenCalledWith({
       url: "https://example.com/new.bin",
       filename: "new.bin",
-      startPaused: false,
+      destinationDir: "/Users/me/Movies",
+      headers: [{ name: "Referer", value: "https://example.com/" }],
+      speedLimitBps: 256 * 1024,
+      queuePosition: "front",
     });
     expect(await screen.findByText("new.bin")).toBeInTheDocument();
-    expect(screen.queryByRole("form", { name: "Add download" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("keeps the form open and shows backend validation errors", async () => {
+  it("warns that sign-in headers are not saved", async () => {
+    const user = userEvent.setup();
+    installBackend();
+    await renderLoaded();
+    await screen.findByText("No downloads yet");
+
+    await user.click(screen.getByRole("button", { name: "Add download" }));
+    const d = within(await screen.findByRole("dialog"));
+    await user.click(d.getByText("HTTP headers and advanced options"));
+    await user.click(d.getByRole("button", { name: "Add header" }));
+    await user.type(d.getByLabelText("Header 1 name"), "Cookie");
+
+    expect(d.getByRole("note")).toHaveTextContent("never saved");
+  });
+
+  it("keeps the dialog open and shows backend validation errors", async () => {
     const user = userEvent.setup();
     installBackend();
     vi.mocked(addDownload).mockRejectedValue(
       new CommandError({ code: "VALIDATION", message: "only http and https URLs are supported" }),
     );
-    render(<App />);
+    await renderLoaded();
     await screen.findByText("No downloads yet");
 
     await user.click(screen.getByRole("button", { name: "Add download" }));
-    await user.type(screen.getByLabelText("URL"), "https://example.com/x");
-    await user.click(screen.getByRole("button", { name: "Add" }));
+    const d = within(await screen.findByRole("dialog"));
+    await user.type(d.getByLabelText("URL"), "https://example.com/x");
+    await user.click(d.getByRole("button", { name: "Add download" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("only http and https");
-    expect(screen.getByRole("form", { name: "Add download" })).toBeInTheDocument();
+    expect(await d.findByRole("alert")).toHaveTextContent("only http and https");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
-  it("closes the form with Escape", async () => {
+  it("closes with Escape", async () => {
     const user = userEvent.setup();
     installBackend();
-    render(<App />);
+    await renderLoaded();
     await screen.findByText("No downloads yet");
 
     await user.click(screen.getByRole("button", { name: "Add download" }));
+    await screen.findByRole("dialog");
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("form", { name: "Add download" })).not.toBeInTheDocument();
-  });
-
-  it("warns when the engine is unavailable", async () => {
-    installBackend({
-      health: { state: "unavailable", reason: "aria2c was not found" },
-    });
-    render(<App />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("aria2c was not found");
-  });
-
-  it("shows a load error instead of an empty list", async () => {
-    installBackend();
-    const { listDownloads } = await import("@/lib/ipc/commands");
-    vi.mocked(listDownloads).mockRejectedValue(
-      new CommandError({ code: "DATABASE", message: "database is locked" }),
-    );
-    render(<App />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("database is locked");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

@@ -27,6 +27,7 @@ export function makeTask(overrides: Partial<Record<string, unknown>> = {}): Down
     origin: "manual",
     createdAt: "2026-12-28T10:00:00Z",
     startedAt: null,
+    priority: 0,
     status: "queued",
     ...overrides,
   };
@@ -36,6 +37,7 @@ export interface Backend {
   emitTask: (task: DownloadTask) => void;
   emitProgress: (event: ProgressEvent) => void;
   emitHealth: (health: EngineHealth) => void;
+  emitRemoved: (id: string) => void;
 }
 
 export function installBackend(
@@ -45,6 +47,7 @@ export function installBackend(
     task?: (t: DownloadTask) => void;
     progress?: (p: ProgressEvent) => void;
     health?: (h: EngineHealth) => void;
+    removed?: (id: string) => void;
   } = {};
   const unlisten = () => undefined;
   resetDownloadsStore();
@@ -59,6 +62,11 @@ export function installBackend(
   });
   vi.mocked(events.onEngineHealth).mockImplementation((h) => {
     handlers.health = h;
+    return Promise.resolve(unlisten);
+  });
+
+  vi.mocked(events.onRemoved).mockImplementation((h) => {
+    handlers.removed = h;
     return Promise.resolve(unlisten);
   });
 
@@ -80,6 +88,7 @@ export function installBackend(
     maxOverallDownloadLimitBps: 0,
     maxTries: 5,
     retryWaitSecs: 10,
+    resumeOnStartup: true,
     defaultDownloadDir: null,
   });
 
@@ -87,5 +96,6 @@ export function installBackend(
     emitTask: (t) => handlers.task?.(t),
     emitProgress: (p) => handlers.progress?.(p),
     emitHealth: (h) => handlers.health?.(h),
+    emitRemoved: (id) => handlers.removed?.(id),
   };
 }

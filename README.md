@@ -4,8 +4,9 @@ A local-first, media-first download manager for macOS (Windows later): a Tauri 2
 Rust core, aria2 for general downloads, yt-dlp + FFmpeg for media, and a Chrome extension that talks
 to the app over Native Messaging. No cloud backend.
 
-> **Status:** Phase 1 complete: direct HTTP/HTTPS downloads through aria2, with pause, resume,
-> cancel, retry, live progress, checksums and automatic resume after restart. See
+> **Status:** Phase 2 complete: a full desktop UI over the aria2 engine. Search, filters, queue
+> order, pause/resume all, open and reveal in Finder, and an add dialog with folder picker and
+> headers. See
 > [`docs/implementation-status.md`](docs/implementation-status.md).
 
 ## Prerequisites
@@ -36,6 +37,7 @@ pnpm format:check       # Prettier + rustfmt
 pnpm typecheck          # tsc across the workspace
 pnpm lint               # ESLint + clippy (-D warnings)
 pnpm test               # Vitest + cargo test
+pnpm test:e2e           # Playwright UI tests in WebKit (first: pnpm --filter @rdownloader/desktop exec playwright install webkit)
 pnpm gen:types          # regenerate TS types from Rust (ts-rs)
 pnpm db:prepare         # regenerate SQLx offline query data after changing SQL
 ```

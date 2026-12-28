@@ -1,14 +1,15 @@
 import type { EngineSettings } from "@rdownloader/shared";
-import { Check, Loader2 } from "lucide-react";
+import { Check, FolderOpen, Loader2, RotateCcw } from "lucide-react";
 import { useEffect, useId, useState, type SubmitEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { getEngineSettings, toIpcError, updateEngineSettings } from "@/lib/ipc/commands";
+import { pickFolder } from "@/lib/ipc/dialog";
 import { useDownloadsStore } from "@/stores/downloads-store";
 
 type NumericField = Exclude<
   keyof EngineSettings,
-  "defaultDownloadDir" | "maxOverallDownloadLimitBps"
+  "defaultDownloadDir" | "maxOverallDownloadLimitBps" | "resumeOnStartup"
 >;
 
 const FIELDS: readonly {
@@ -63,7 +64,7 @@ export function EngineSettingsForm() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const health = useDownloadsStore((s) => s.health);
+  const setStoreSettings = useDownloadsStore((s) => s.setEngineSettings);
   const baseId = useId();
 
   useEffect(() => {
@@ -109,6 +110,7 @@ export function EngineSettingsForm() {
     try {
       const stored = await updateEngineSettings(settings);
       setState({ status: "ready", settings: stored });
+      setStoreSettings(stored);
       setSaved(true);
     } catch (e) {
       setError(toIpcError(e).message);
@@ -125,16 +127,78 @@ export function EngineSettingsForm() {
       onSubmit={(e) => void save(e)}
       className="space-y-4"
     >
-      <p className="text-sm text-muted-foreground">
-        Engine:{" "}
-        <span className="text-foreground">
-          {health?.state === "running"
-            ? `aria2 ${health.version}`
-            : health?.state === "unavailable"
-              ? `unavailable — ${health.reason}`
-              : (health?.state ?? "unknown")}
+      <EngineStatus />
+
+      <div className="max-w-xl space-y-1.5">
+        <label htmlFor={`${baseId}-dir`} className="text-sm">
+          Download folder
+          <span className="block text-xs text-muted-foreground">
+            Used when a download doesn’t name one. Empty means your Downloads folder.
+          </span>
+        </label>
+        <div className="flex gap-2">
+          <input
+            id={`${baseId}-dir`}
+            className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm outline-none focus-visible:border-primary"
+            placeholder="~/Downloads"
+            value={settings.defaultDownloadDir ?? ""}
+            onChange={(e) => {
+              update({ defaultDownloadDir: e.target.value.trim() === "" ? null : e.target.value });
+            }}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              void pickFolder(
+                "Default download folder",
+                settings.defaultDownloadDir ?? undefined,
+              ).then(
+                (folder) => {
+                  if (folder) update({ defaultDownloadDir: folder });
+                },
+                (e: unknown) => {
+                  setError(toIpcError(e).message);
+                },
+              );
+            }}
+          >
+            <FolderOpen /> Choose…
+          </Button>
+          {settings.defaultDownloadDir ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Use the Downloads folder"
+              title="Use the Downloads folder"
+              onClick={() => {
+                update({ defaultDownloadDir: null });
+              }}
+            >
+              <RotateCcw />
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
+      <label className="flex max-w-xl items-start gap-3 text-sm">
+        <input
+          type="checkbox"
+          className="mt-0.5 size-4 accent-[var(--color-primary)]"
+          checked={settings.resumeOnStartup}
+          onChange={(e) => {
+            update({ resumeOnStartup: e.target.checked });
+          }}
+        />
+        <span>
+          Resume unfinished downloads when RDownloader opens
+          <span className="block text-xs text-muted-foreground">
+            When off, they wait paused until you resume them.
+          </span>
         </span>
-      </p>
+      </label>
       <div className="grid max-w-xl gap-x-6 gap-y-3 sm:grid-cols-[1fr_auto]">
         {FIELDS.map((field) => {
           const id = `${baseId}-${field.key}`;
@@ -187,5 +251,49 @@ export function EngineSettingsForm() {
         {saved ? "Saved" : "Save engine settings"}
       </Button>
     </form>
+  );
+}
+
+/** Engine health in plain words, with the reason when something is wrong. */
+function EngineStatus() {
+  const health = useDownloadsStore((s) => s.health);
+  const stats = useDownloadsStore((s) => s.stats);
+  let text: string;
+  let tone = "text-foreground";
+  switch (health?.state) {
+    case "running":
+      text = `Running · aria2 ${health.version}`;
+      break;
+    case "starting":
+      text = "Starting…";
+      break;
+    case "restarting":
+      text = `Restarting (attempt ${String(health.attempt)}): ${health.reason}`;
+      tone = "text-destructive";
+      break;
+    case "unavailable":
+      text = `Unavailable: ${health.reason}`;
+      tone = "text-destructive";
+      break;
+    case "stopped":
+      text = "Stopped";
+      break;
+    case undefined:
+      text = "Unknown";
+  }
+  return (
+    <dl className="grid max-w-xl grid-cols-[10rem_1fr] gap-x-6 gap-y-1 text-sm">
+      <dt className="text-muted-foreground">Engine status</dt>
+      <dd className={`selectable ${tone}`}>{text}</dd>
+      {stats ? (
+        <>
+          <dt className="text-muted-foreground">Right now</dt>
+          <dd className="tabular-nums">
+            {stats.active} active · {stats.waiting} waiting · {stats.stopped} finished in this
+            session
+          </dd>
+        </>
+      ) : null}
+    </dl>
   );
 }

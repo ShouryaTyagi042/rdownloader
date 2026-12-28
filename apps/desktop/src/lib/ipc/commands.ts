@@ -8,6 +8,7 @@ import {
   type EngineSettings,
   type IpcError,
   type IpcErrorCode,
+  type QueuePosition,
 } from "@rdownloader/shared";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -81,4 +82,32 @@ export function getEngineSettings(): Promise<EngineSettings> {
 
 export function updateEngineSettings(settings: EngineSettings): Promise<EngineSettings> {
   return call<EngineSettings>("update_engine_settings", { settings });
+}
+
+export function removeDownload(id: DownloadId): Promise<void> {
+  return call<undefined>("remove_download", { id });
+}
+
+/** Pauses every queued or transferring download; resolves to how many changed. */
+export function pauseAll(): Promise<number> {
+  return call<number>("pause_all");
+}
+
+/** Resumes every paused download; resolves to how many changed. */
+export function resumeAll(): Promise<number> {
+  return call<number>("resume_all");
+}
+
+export function moveDownload(id: DownloadId, position: QueuePosition): Promise<DownloadTask> {
+  return call<DownloadTask>("move_download", { id, position });
+}
+
+/** Opens a completed download with its default app (the backend resolves the path). */
+export function openDownload(id: DownloadId): Promise<void> {
+  return call<undefined>("open_download", { id });
+}
+
+/** Shows a completed download in Finder. */
+export function revealDownload(id: DownloadId): Promise<void> {
+  return call<undefined>("reveal_download", { id });
 }

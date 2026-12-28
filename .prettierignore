@@ -6,3 +6,5 @@ pnpm-lock.yaml
 apps/desktop/src-tauri/gen/
 apps/desktop/src-tauri/icons/
 packages/shared/src/generated/
+test-results/
+playwright-report/

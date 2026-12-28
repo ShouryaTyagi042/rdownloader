@@ -33,6 +33,11 @@ maxTries: number,
  */
 retryWaitSecs: number, 
 /**
+ * Resume unfinished downloads when the app starts. When off, they come
+ * back paused. (A mid-session engine restart always resumes.)
+ */
+resumeOnStartup: boolean, 
+/**
  * Where downloads go when the request doesn't say. `None` = the OS
  * Downloads folder.
  */

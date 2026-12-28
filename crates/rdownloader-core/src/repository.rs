@@ -38,6 +38,8 @@ pub struct DownloadRecord {
     pub created_at: DateTime<Utc>,
     pub started_at: Option<DateTime<Utc>>,
     pub completed_at: Option<DateTime<Utc>>,
+    /// Queue order: higher runs first.
+    pub priority: i64,
 }
 
 impl DownloadRecord {
@@ -76,6 +78,7 @@ impl DownloadRecord {
             total_bytes: self.total_bytes,
             downloaded_bytes: self.downloaded_bytes,
             origin: self.origin,
+            priority: self.priority,
             created_at: self.created_at,
             started_at: self.started_at,
             state,
@@ -162,6 +165,7 @@ struct Row {
     had_sensitive_headers: i64,
     origin: String,
     engine_ref: Option<String>,
+    priority: i64,
 }
 
 impl TryFrom<Row> for DownloadRecord {
@@ -197,6 +201,7 @@ impl TryFrom<Row> for DownloadRecord {
             created_at: row.created_at,
             started_at: row.started_at,
             completed_at: row.completed_at,
+            priority: row.priority,
         })
     }
 }
@@ -315,11 +320,11 @@ impl DownloadRepository {
                 d.started_at AS "started_at: DateTime<Utc>",
                 d.completed_at AS "completed_at: DateTime<Utc>",
                 s.url, s.safe_headers, s.had_sensitive_headers, s.origin,
-                r.engine_ref AS "engine_ref?"
+                r.engine_ref AS "engine_ref?", d.priority
               FROM downloads d
               JOIN download_sources s ON s.download_id = d.id
               LEFT JOIN download_engine_refs r ON r.download_id = d.id AND r.engine = 'aria2'
-              WHERE ?1 IS NULL OR d.id = ?1
+              WHERE (?1 IS NULL OR d.id = ?1) AND d.removed_at IS NULL
               ORDER BY d.created_at DESC"#,
             id
         )
@@ -369,6 +374,60 @@ impl DownloadRepository {
         )
         .fetch_one(self.db.pool())
         .await?)
+    }
+
+    /// Hides a download from the list. Its row and history are kept.
+    pub async fn mark_removed(&self, id: DownloadId) -> Result<()> {
+        let id_str = id.to_string();
+        let now = Utc::now();
+        let mut tx = self.db.pool().begin().await?;
+        let status = sqlx::query_scalar!(
+            "UPDATE downloads SET removed_at = ?2, updated_at = ?2 WHERE id = ?1 AND removed_at IS NULL RETURNING status",
+            id_str,
+            now
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(CoreError::NotFound(id))?;
+        sqlx::query!(
+            r"INSERT INTO download_history (download_id, from_status, to_status, at, detail)
+              VALUES (?1, ?2, ?2, ?3, 'removed from list')",
+            id_str,
+            status,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn set_priority(&self, id: DownloadId, priority: i64) -> Result<()> {
+        let id_str = id.to_string();
+        let now = Utc::now();
+        let updated = sqlx::query!(
+            "UPDATE downloads SET priority = ?2, updated_at = ?3 WHERE id = ?1 AND removed_at IS NULL",
+            id_str,
+            priority,
+            now
+        )
+        .execute(self.db.pool())
+        .await?;
+        if updated.rows_affected() == 0 {
+            return Err(CoreError::NotFound(id));
+        }
+        Ok(())
+    }
+
+    /// Highest and lowest priority among waiting downloads (queued or paused).
+    pub async fn queue_priority_bounds(&self) -> Result<(i64, i64)> {
+        let row = sqlx::query!(
+            r#"SELECT COALESCE(MAX(priority), 0) AS "max!: i64", COALESCE(MIN(priority), 0) AS "min!: i64"
+              FROM downloads WHERE status IN ('queued', 'paused') AND removed_at IS NULL"#
+        )
+        .fetch_one(self.db.pool())
+        .await?;
+        Ok((row.max, row.min))
     }
 
     /// Validates and applies a status change, recording it in history.
@@ -672,6 +731,50 @@ mod tests {
         let ids: Vec<_> = repo.list().await.unwrap().iter().map(|r| r.id).collect();
         assert_eq!(ids, [b.id, a.id]);
         assert_eq!(repo.count_in_flight().await.unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn removed_downloads_disappear_but_keep_history() {
+        let (_d, repo) = repo().await;
+        let new = new_download(TaskStatus::Queued);
+        repo.insert(&new).await.unwrap();
+        repo.transition(new.id, TaskStatus::Cancelled, &Transition::default())
+            .await
+            .unwrap();
+
+        repo.mark_removed(new.id).await.unwrap();
+
+        assert_eq!(repo.list().await.unwrap(), Vec::new());
+        assert!(matches!(
+            repo.get(new.id).await,
+            Err(CoreError::NotFound(_))
+        ));
+        let history = repo.history(new.id).await.unwrap();
+        assert_eq!(
+            history.last().unwrap().2.as_deref(),
+            Some("removed from list")
+        );
+        assert!(matches!(
+            repo.mark_removed(new.id).await,
+            Err(CoreError::NotFound(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn priorities_are_stored_and_bounded_over_the_queue() {
+        let (_d, repo) = repo().await;
+        let a = new_download(TaskStatus::Queued);
+        let b = new_download(TaskStatus::Paused);
+        repo.insert(&a).await.unwrap();
+        repo.insert(&b).await.unwrap();
+        assert_eq!(repo.queue_priority_bounds().await.unwrap(), (0, 0));
+
+        repo.set_priority(a.id, 5).await.unwrap();
+        repo.set_priority(b.id, -2).await.unwrap();
+
+        assert_eq!(repo.queue_priority_bounds().await.unwrap(), (5, -2));
+        assert_eq!(repo.get(a.id).await.unwrap().priority, 5);
+        assert_eq!(repo.get(a.id).await.unwrap().to_task().priority, 5);
     }
 
     #[tokio::test]

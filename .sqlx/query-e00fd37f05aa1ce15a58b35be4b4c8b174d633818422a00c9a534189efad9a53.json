@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE downloads SET removed_at = ?2, updated_at = ?2 WHERE id = ?1 AND removed_at IS NULL RETURNING status",
+  "describe": {
+    "columns": [
+      {
+        "name": "status",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "status"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e00fd37f05aa1ce15a58b35be4b4c8b174d633818422a00c9a534189efad9a53"
+}

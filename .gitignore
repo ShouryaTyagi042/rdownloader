@@ -23,3 +23,5 @@ apps/desktop/src-tauri/gen/schemas/
 !.vscode/extensions.json
 *.log
 coverage/
+test-results/
+playwright-report/

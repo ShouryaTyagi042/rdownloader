@@ -22,7 +22,8 @@
     "gen:types": "cargo test -p rdownloader-core export_bindings",
     "gen:types:check": "pnpm gen:types && git diff --exit-code -- packages/shared/src/generated",
     "db:prepare": "bash scripts/sqlx-prepare.sh",
-    "check": "pnpm format:check && pnpm typecheck && pnpm lint && pnpm test && pnpm gen:types:check"
+    "check": "pnpm format:check && pnpm typecheck && pnpm lint && pnpm test && pnpm test:e2e && pnpm gen:types:check",
+    "test:e2e": "pnpm --filter @rdownloader/desktop test:e2e"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

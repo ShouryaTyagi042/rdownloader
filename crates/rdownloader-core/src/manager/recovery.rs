@@ -13,10 +13,25 @@ use crate::task::TaskStatus;
 pub const MISSING_HEADERS_NOTE: &str = "Paused after restart: this download used sign-in headers that are never saved. \
      Resume to try without them.";
 
+/// Shown on downloads held back because "resume on startup" is off.
+pub const HELD_AT_STARTUP_NOTE: &str =
+    "Paused at startup because automatic resume is turned off in Settings.";
+
 impl DownloadManager {
     pub(crate) async fn recover(&self) -> crate::error::Result<()> {
         let _guard = self.inner.ops.lock().await;
-        let records = self.inner.repo.list().await?;
+        let startup = !self
+            .inner
+            .started
+            .swap(true, std::sync::atomic::Ordering::SeqCst);
+        let hold_at_startup = startup && !self.engine_settings().await?.resume_on_startup;
+        let mut records = self.inner.repo.list().await?;
+        // Resubmission order becomes the engine's queue order.
+        records.sort_by(|a, b| {
+            b.priority
+                .cmp(&a.priority)
+                .then(a.created_at.cmp(&b.created_at))
+        });
         let mut resumed = 0_u32;
         for record in records {
             let id = record.id;
@@ -32,6 +47,17 @@ impl DownloadManager {
                         by_user: false,
                         note: Some(MISSING_HEADERS_NOTE.into()),
                         detail: Some("engine restarted; credentials not available".into()),
+                        ..Transition::default()
+                    };
+                    (true, Some((TaskStatus::Paused, ctx)))
+                }
+                TaskStatus::Queued | TaskStatus::Downloading | TaskStatus::Extracting
+                    if hold_at_startup =>
+                {
+                    let ctx = Transition {
+                        by_user: false,
+                        note: Some(HELD_AT_STARTUP_NOTE.into()),
+                        detail: Some("app started; resume on startup is off".into()),
                         ..Transition::default()
                     };
                     (true, Some((TaskStatus::Paused, ctx)))

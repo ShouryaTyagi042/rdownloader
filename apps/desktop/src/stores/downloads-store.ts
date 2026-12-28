@@ -2,6 +2,7 @@ import type {
   AddDownloadRequest,
   DownloadTask,
   EngineHealth,
+  EngineSettings,
   GlobalStats,
 } from "@rdownloader/shared";
 import { create } from "zustand";
@@ -10,6 +11,7 @@ import {
   EMPTY_COLLECTION,
   applyProgress,
   fromList,
+  remove,
   upsert,
   type DownloadAction,
   type DownloadCollection,
@@ -18,13 +20,20 @@ import {
   addDownload,
   cancelDownload,
   getEngineHealth,
+  getEngineSettings,
   listDownloads,
+  moveDownload,
+  openDownload,
+  pauseAll,
   pauseDownload,
+  removeDownload,
+  resumeAll,
   resumeDownload,
   retryDownload,
+  revealDownload,
   toIpcError,
 } from "@/lib/ipc/commands";
-import { onEngineHealth, onProgress, onTaskChanged } from "@/lib/ipc/events";
+import { onEngineHealth, onProgress, onRemoved, onTaskChanged } from "@/lib/ipc/events";
 
 type LoadState = { status: "idle" | "loading" | "ready" } | { status: "error"; message: string };
 
@@ -32,19 +41,27 @@ interface DownloadsState {
   downloads: DownloadCollection;
   stats: GlobalStats | null;
   health: EngineHealth | null;
+  /** Used for the queue summary; kept current by the Settings screen. */
+  engineSettings: EngineSettings | null;
   load: LoadState;
   /** Loads downloads and subscribes to backend events. Safe to call repeatedly. */
   init: () => Promise<void>;
   add: (request: AddDownloadRequest) => Promise<DownloadTask>;
   run: (action: DownloadAction, id: string) => Promise<void>;
+  pauseAll: () => Promise<number>;
+  resumeAll: () => Promise<number>;
+  setEngineSettings: (settings: EngineSettings) => void;
 }
 
-const ACTIONS: Record<DownloadAction, (id: string) => Promise<DownloadTask>> = {
+/** Actions whose backend call returns the updated download. */
+const TASK_ACTIONS = {
   pause: pauseDownload,
   resume: resumeDownload,
   cancel: cancelDownload,
   retry: retryDownload,
-};
+  moveTop: (id: string) => moveDownload(id, "front"),
+  moveBottom: (id: string) => moveDownload(id, "back"),
+} satisfies Partial<Record<DownloadAction, (id: string) => Promise<DownloadTask>>>;
 
 let subscribed = false;
 
@@ -52,6 +69,7 @@ export const useDownloadsStore = create<DownloadsState>()((set, get) => ({
   downloads: EMPTY_COLLECTION,
   stats: null,
   health: null,
+  engineSettings: null,
   load: { status: "idle" },
 
   init: async () => {
@@ -70,12 +88,19 @@ export const useDownloadsStore = create<DownloadsState>()((set, get) => ({
         onEngineHealth((health) => {
           set({ health });
         }),
+        onRemoved((id) => {
+          set((s) => ({ downloads: remove(s.downloads, id) }));
+        }),
       ]);
     }
 
     try {
-      const [tasks, health] = await Promise.all([listDownloads(), getEngineHealth()]);
-      set({ downloads: fromList(tasks), health, load: { status: "ready" } });
+      const [tasks, health, engineSettings] = await Promise.all([
+        listDownloads(),
+        getEngineHealth(),
+        getEngineSettings(),
+      ]);
+      set({ downloads: fromList(tasks), health, engineSettings, load: { status: "ready" } });
     } catch (error) {
       set({ load: { status: "error", message: toIpcError(error).message } });
     }
@@ -88,8 +113,29 @@ export const useDownloadsStore = create<DownloadsState>()((set, get) => ({
   },
 
   run: async (action, id) => {
-    const task = await ACTIONS[action](id);
-    set((s) => ({ downloads: upsert(s.downloads, task) }));
+    switch (action) {
+      case "open":
+        await openDownload(id);
+        return;
+      case "reveal":
+        await revealDownload(id);
+        return;
+      case "remove":
+        await removeDownload(id);
+        set((s) => ({ downloads: remove(s.downloads, id) }));
+        return;
+      default: {
+        const task = await TASK_ACTIONS[action](id);
+        set((s) => ({ downloads: upsert(s.downloads, task) }));
+      }
+    }
+  },
+
+  // Per-download updates arrive as `downloads://task` events.
+  pauseAll: () => pauseAll(),
+  resumeAll: () => resumeAll(),
+  setEngineSettings: (engineSettings) => {
+    set({ engineSettings });
   },
 }));
 
@@ -100,6 +146,7 @@ export function resetDownloadsStore(): void {
     downloads: EMPTY_COLLECTION,
     stats: null,
     health: null,
+    engineSettings: null,
     load: { status: "idle" },
   });
 }

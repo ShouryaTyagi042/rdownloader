@@ -15,6 +15,7 @@ export type { IpcError } from "./generated/IpcError";
 export type { IpcErrorCode } from "./generated/IpcErrorCode";
 export type { ProgressEvent } from "./generated/ProgressEvent";
 export type { ProgressUpdate } from "./generated/ProgressUpdate";
+export type { QueuePosition } from "./generated/QueuePosition";
 export type { TaskStatus } from "./generated/TaskStatus";
 
 export { TASK_STATUSES, isTaskStatus } from "./domain/task-status";

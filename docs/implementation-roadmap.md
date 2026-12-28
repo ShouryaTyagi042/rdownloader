@@ -8,8 +8,8 @@ verification.
 | ----- | ----------------------------------- | ------------------------------------------------------------------------------------- | ------------------ |
 | 0     | Repository setup and architecture   | running desktop shell, toolchain, docs                                                | ✅ done 2026-12-28 |
 | 1     | Core download engine (aria2)        | direct HTTP/HTTPS downloads with pause/resume/cancel, live progress, restart recovery | ✅ done 2026-12-28 |
-| 2     | Desktop application UI              | full Downloads/Settings experience on the Phase 1 engine                              | next               |
-| 3     | Chrome extension + Native Messaging | extension sends downloads to the app and tracks progress                              |                    |
+| 2     | Desktop application UI              | full Downloads/Settings experience on the Phase 1 engine                              | ✅ done 2026-12-28 |
+| 3     | Chrome extension + Native Messaging | extension sends downloads to the app and tracks progress                              | next               |
 | 4     | Media extraction (yt-dlp)           | format/quality/subtitle selection, FFmpeg merging                                     |                    |
 | 5     | Playlists and batch                 | playlist selection, skip duplicates, playlist progress                                |                    |
 | 6     | Media library and processing        | ffprobe metadata, thumbnails, categories, search                                      |                    |
@@ -22,28 +22,28 @@ See [`implementation-status.md`](implementation-status.md) for the requirement-b
 verification, and ADRs [0005](adr/0005-aria2-process-and-rpc.md) and
 [0006](adr/0006-database-is-source-of-truth.md) for the design.
 
-## Phase 2 scope (next)
+## Phase 2 (done)
 
-Builds on the Phase 1 engine. No new engine work is needed for most items.
+See [`implementation-status.md`](implementation-status.md) and
+[ADR 0007](adr/0007-ui-capabilities-and-e2e-testing.md).
 
-- Downloads screen:
-  - search and filters (active / queued / completed / failed)
-  - remove from list, with an option to delete the file
-  - open file and reveal in Finder (`tauri-plugin-opener`)
-  - global pause/resume
-  - queue reordering and priority (`aria2.changePosition` plus the `priority` column)
-  - concurrent-download indicator
-- Add dialog:
-  - destination picker (`tauri-plugin-dialog`)
-  - HTTP header editor, with a warning that sign-in headers aren't saved
-  - start now or queue
-  - optional checksum, connections and speed limit
-- Settings:
-  - default download folder picker
-  - startup behaviour
-  - engine status details
-- Lifecycle addition: `failed → cancelled` (dismiss a failed download).
-- Playwright smoke tests against the built UI.
+## Phase 3 scope (next): Chrome extension + Native Messaging
 
-The detailed per-phase plan, with design rationale, lives in the author's planning archive
-(`learning/projects/rdownloader/build-plan.md`).
+- `crates/rdownloader-protocol`: serde message types, mirrored by Zod schemas in `packages/shared`, with shared JSON fixtures tested on both sides.
+- `crates/rdownloader-host`: the native messaging host binary.
+  - stdio framing and size caps
+  - a closed command set
+  - forwards to the app over a Unix socket / named pipe with a 0600 token file
+  - a clean "app not running" error
+- App side: a local socket listener that checks the token and maps commands onto `DownloadManager` (`origin: extension`).
+- `apps/extension` (MV3):
+  - service worker owning `connectNative`
+  - content script that sends hints only
+  - `webRequest` media detection (optional `<all_urls>` permission)
+  - context menu, badge count, popup with select and download
+  - active downloads with live progress, and completion notifications
+- Host manifest registration script (macOS first) and a fixed dev extension ID.
+- Tests:
+  - framing and validation edge cases (Rust)
+  - Zod schemas
+  - Playwright with the unpacked extension in Chromium

@@ -91,7 +91,11 @@ message}`; `completed` → `completedAt`. See `packages/shared/src/generated/` f
 control characters are rejected), `destinationDir` (an existing absolute folder; defaults to the
 setting, then the OS Downloads folder), `headers` (validated; `Authorization`/`Cookie`/`*token*`/
 `*auth*`… are kept in memory only), `checksum {algorithm, digest}`, `startPaused`, `connections`
-(1–16), `speedLimitBps`, `origin`.
+(1–16), `speedLimitBps`, `origin`, `queuePosition` (`"front"` jumps the queue; default `"back"`).
+
+`DownloadTask.priority` orders waiting downloads (higher first). `EngineSettings.resumeOnStartup`
+(default `true`) controls whether unfinished downloads resume when the app opens. A mid-session engine
+restart always resumes.
 
 ## Events
 

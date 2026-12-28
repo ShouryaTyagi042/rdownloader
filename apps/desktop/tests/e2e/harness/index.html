@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- TEST-ONLY page for Playwright: installs the fake backend, then boots the real app. -->
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>RDownloader (e2e harness)</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import "/tests/e2e/harness/fake-backend.ts";
+      import "/src/main.tsx";
+    </script>
+  </body>
+</html>
