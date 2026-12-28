@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE library_items SET status = ?2, category = ?3, size_bytes = ?4, container = ?5,\n                 duration_ms = ?6, width = ?7, height = ?8, vcodec = ?9, acodec = ?10, bitrate = ?11,\n                 has_thumbnail = ?12, partial_hash = ?13, content_hash = ?14, missing = ?15,\n                 error = ?16, updated_at = ?17\n               WHERE download_id = ?1 RETURNING rowid AS \"rowid!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "rowid!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "library_items",
+            "name": "rowid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 17
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "be13abd8175555ddd43c42c9dd2f166e925fd553358432d29c5a9efe33929642"
+}

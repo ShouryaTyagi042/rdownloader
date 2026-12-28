@@ -73,6 +73,13 @@ impl DownloadOrigin {
             Self::Playlist => "playlist",
         }
     }
+
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        [Self::Manual, Self::Extension, Self::Playlist]
+            .into_iter()
+            .find(|o| o.as_str() == s)
+    }
 }
 
 /// One HTTP request header to send with a download.

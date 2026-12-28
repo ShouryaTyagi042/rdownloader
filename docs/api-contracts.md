@@ -77,6 +77,30 @@ type AppInfo = {
 - Name templates use only `{index}`, `{title}`, `{id}` and `{playlist}`. `/`, `\`, `..` and control characters are rejected (`VALIDATION`), and templates need a per-entry placeholder.
 - Errors: `NOT_FOUND` for an unknown playlist; `VALIDATION` for a URL that isn't a playlist.
 
+### Library (Phase 6)
+
+- `LibraryItem` fields:
+  - `id` (the download id), `title`, `filename`, `filePath`, `sourceUrl`, `extractor`;
+  - `category` and `categoryOverridden`;
+  - `status` (`pending` / `ready` / `failed`), `error`, `missing`;
+  - `sizeBytes`, `container`, `duration` (seconds), `width`, `height`, `vcodec`, `acodec`, `bitrate`;
+  - `hasThumbnail`, `duplicateCount`, `addedAt`, `updatedAt`.
+- `LibraryQuery`, all optional:
+  - `search` (every word must match a title or file name as a prefix);
+  - `category`;
+  - `duplicatesOnly`;
+  - `sort` (`recent` / `title` / `size` / `duration`);
+  - `limit` (default 500, at most 1000).
+- `LibraryPage` fields:
+  - `items` and `total` (matches before the limit);
+  - `counts` (per category plus `duplicates`, for the current search);
+  - `recent` (the latest 8, ignoring filters);
+  - `pending` (items still being processed);
+  - `toolsAvailable` (whether ffprobe was found).
+- `LibrarySettings`: `organizeByCategory` and `folders` (category → absolute path). Relative paths and `..` are rejected with `VALIDATION`.
+- Thumbnails are served at `thumb://localhost/<download id>.jpg` (`http://thumb.localhost/...` on Windows). Only a bare UUID is accepted; anything else gets 400 or 404.
+- Open and reveal reuse `open_download` / `reveal_download` with the item's id.
+
 ### Task lifecycle
 
 Allowed transitions (enforced by `TaskStatus::can_transition_to`; anything else is
@@ -120,6 +144,11 @@ message}`; `completed` → `completedAt`. See `packages/shared/src/generated/` f
 | `get_playlist`                                                              | `{ id }`                          | `PlaylistView`                  | 5     |
 | `download_playlist`                                                         | `{ request }`                     | `PlaylistDownloadResult`        | 5     |
 | `get_playlist_defaults` / `update_playlist_defaults`                        | — / `{ defaults }`                | `PlaylistDefaults`              | 5     |
+| `list_library`                                                              | `{ query?: LibraryQuery }`        | `LibraryPage`                   | 6     |
+| `get_library_item`                                                          | `{ id }`                          | `LibraryItem`                   | 6     |
+| `set_library_category`                                                      | `{ id, category \| null }`        | `LibraryItem`                   | 6     |
+| `rescan_library`                                                            | —                                 | `number` (items re-queued)      | 6     |
+| `get_library_settings` / `update_library_settings`                          | — / `{ settings }`                | `LibrarySettings`               | 6     |
 
 `AddDownloadRequest`: `url` (http/https only), optional `filename` (a bare name; separators, `..` and
 control characters are rejected), `destinationDir` (an existing absolute folder; defaults to the

@@ -1,8 +1,51 @@
 # Implementation status
 
-**Current phase:** Phase 5 complete. Phase 6 (media library and processing) is next.
+**Current phase:** Phase 6 complete. Phase 7 (smart download management) is next.
 **Last successful verification:** 2026-12-28 on macOS (Apple Silicon), Rust 1.101.0, Node 22.16.0,
-pnpm 10.34.10, aria2 1.37.0, Playwright 1.66 (WebKit).
+pnpm 10.34.10, aria2 1.37.0, FFmpeg/ffprobe 7.1.1, Playwright 1.66 (WebKit).
+
+## Phase 6: Media library and processing ✅
+
+### Completed
+
+| Requirement                                                            | Where                                                                                    | Verified by                                     |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Categories: videos, audio, podcasts, courses, images, documents, other | `library::categorize` (extension → streams → title/playlist/site hints), user override   | rule tests; service tests; Vitest; Playwright   |
+| 1. Metadata with FFprobe                                               | `rdownloader-media` (`ffprobe -show_format -show_streams`)                               | parser tests; **real ffprobe tests**            |
+| 2. Thumbnails with FFmpeg                                              | frame at 10% of a video, cover art for audio, scaled image; served by `thumb://<id>.jpg` | **real ffmpeg tests**; service tests; URL tests |
+| 3. Duration and resolution                                             | `duration_ms`, `width`, `height` on `library_items`                                      | real ffprobe test; Vitest (facts line)          |
+| 4. Media format                                                        | container, codecs, bitrate                                                               | real ffprobe test; model tests                  |
+| 5. Organize files by category                                          | type filters with counts; optional move into category folders                            | service test (move); Vitest; Playwright         |
+| 6. User-defined folders                                                | Settings → Library: a folder per category (`library.settings`)                           | validation tests; IPC test; Vitest; Playwright  |
+| 7. Search by title and filename                                        | FTS5 `library_fts`, prefix terms, injection-safe                                         | query-builder test; service test; Playwright    |
+| 8. Filter by media type                                                | `LibraryQuery.category`                                                                  | service test; Vitest; Playwright                |
+| 9. Detect duplicates                                                   | partial BLAKE3 → full BLAKE3 for candidates only, on the blocking pool                   | hash tests; duplicate service test; Playwright  |
+| 10. Open media / 11. Reveal in Finder                                  | reuses `open_download` / `reveal_download` by id                                         | Vitest                                          |
+| 12. Recently downloaded                                                | `LibraryPage.recent` strip                                                               | Vitest; Playwright                              |
+| Async processing that never blocks the UI                              | `LibraryService`: 2 workers, event-driven, backfill on start                             | service tests; real app (backfill logged)       |
+
+### Verification (2026-12-28)
+
+| Check                                                                      | Result                                                                                                                                                                                                                                                |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Format, typecheck, lint (ESLint 0 warnings, clippy pedantic `-D warnings`) | ✅                                                                                                                                                                                                                                                    |
+| Rust tests                                                                 | ✅ 275: core 168 (27 new library tests), media unit 3, **real ffprobe/ffmpeg 3**, yt-dlp unit 14, **real yt-dlp 9**, aria2 unit 21, **real aria2 11 + end-to-end 4**, bridge 12, host 7, protocol 12, IPC 11 (library commands, `thumb:` path checks) |
+| TS tests                                                                   | ✅ 226 (desktop 128, extension 49, shared 49)                                                                                                                                                                                                         |
+| Playwright                                                                 | ✅ desktop 11 (WebKit, including library browsing and library settings); extension 6 (Chromium, real host)                                                                                                                                            |
+| Real app                                                                   | ✅ debug bundle: migration 0006 applied to the existing database; the earlier download was backfilled and processed in the background (`Other`, ffprobe rejected the `.dat` file as expected); clean shutdown. ⚠️ See limitation 1.                   |
+
+### Phase 6 known limitations
+
+1. **The Library screen and `thumb:` thumbnails weren't checked in the real window.** macOS blocked automated navigation (no Accessibility permission), and adding a real media download would have written into the real Downloads folder. The UI is covered by Vitest and Playwright and the protocol's path checks by unit tests. Please open the Library once after downloading a video.
+2. **Only downloads are indexed.** Files copied into folders by hand don't appear.
+3. **Organising applies to downloads that finish after it's turned on.** Existing files aren't moved.
+4. **Missing files are detected when the library is viewed.** Rescan re-processes failed and missing items.
+5. **Categories are heuristics.** Podcasts and courses are inferred from titles, playlists and sites, and can be corrected per item.
+6. **Results are capped at 500 per view.** Search and filters narrow it down.
+
+### Also fixed in this phase
+
+- **Concurrent writers:** all write transactions now use `BEGIN IMMEDIATE`. Deferred read-then-write transactions failed immediately with `SQLITE_BUSY` once the library became a second writer, which the new tests caught. See ADR 0011.
 
 ## Phase 5: Playlists and batch downloading ✅
 
@@ -34,7 +77,7 @@ pnpm 10.34.10, aria2 1.37.0, Playwright 1.66 (WebKit).
 
 1. **The real-app check stopped before clicking Download**, so no files were written into the real Downloads folder. The download path is covered by the real yt-dlp batch test.
 2. **Subtitles for batches** are part of the defaults and the API, but have no UI yet.
-3. **Duplicate detection is by URL** (and by linked download). Content-hash duplicates come with Phase 6.
+3. **Playlist skipping is by URL** (and by linked download). Identical files are flagged in the Library since Phase 6.
 4. **Thumbnails and durations depend on the extractor's flat-playlist data.** Some sites omit them, and the UI then shows a blank tile.
 5. **There's no "delete playlist" action yet.** Playlists stay in the recent list, and removing their downloads unlinks them.
 
@@ -204,7 +247,7 @@ offline mode, ts-rs shared types, lint/format/test tooling, ADRs 0001–0004.
 
 ## Pending
 
-Phases 6–8: see [`implementation-roadmap.md`](implementation-roadmap.md).
+Phases 7–8: see [`implementation-roadmap.md`](implementation-roadmap.md).
 
 ## Known issues and limitations
 

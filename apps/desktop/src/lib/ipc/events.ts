@@ -33,6 +33,13 @@ export function onRemoved(handler: (id: DownloadId) => void): Promise<UnlistenFn
   });
 }
 
+/** The library changed (payload: affected download id, or null for many). */
+export function onLibraryChanged(handler: (id: DownloadId | null) => void): Promise<UnlistenFn> {
+  return listen<DownloadId | null>(EVENTS.library, (event) => {
+    handler(event.payload);
+  });
+}
+
 /** URLs sent from the browser extension to open in Media Capture. */
 export function onCaptureRequest(handler: (url: string) => void): Promise<UnlistenFn> {
   return listen<string>(EVENTS.capture, (event) => {

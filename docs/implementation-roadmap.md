@@ -12,8 +12,8 @@ verification.
 | 3     | Chrome extension + Native Messaging | extension sends downloads to the app and tracks progress                              | ✅ done 2026-12-28 |
 | 4     | Media extraction (yt-dlp)           | format/quality/subtitle selection, FFmpeg merging                                     | ✅ done 2026-12-28 |
 | 5     | Playlists and batch                 | playlist selection, skip duplicates, playlist progress                                | ✅ done 2026-12-28 |
-| 6     | Media library and processing        | ffprobe metadata, thumbnails, categories, search                                      | next               |
-| 7     | Smart download management           | rules, scheduling, backoff, disk-space and network handling                           |                    |
+| 6     | Media library and processing        | ffprobe metadata, thumbnails, categories, search                                      | ✅ done 2026-12-28 |
+| 7     | Smart download management           | rules, scheduling, backoff, disk-space and network handling                           | next               |
 | 8     | Production hardening and release    | security audit, packaging, signing, Windows                                           |                    |
 
 ## Phase 1 (done)
@@ -52,10 +52,24 @@ See [`implementation-status.md`](implementation-status.md) and
 - Playlist-level progress (completed / failed / remaining). A failed item never fails the playlist.
 - Extension: send playlist pages; the app opens them in the playlist view.
 
-## Phase 6 scope (next): media library and processing
+## Phase 6 (done)
+
+See [`implementation-status.md`](implementation-status.md) and
+[ADR 0011](adr/0011-media-library-processing.md). The original scope, kept for reference:
+
+### Phase 6 scope: media library and processing
 
 - Probe finished files with ffprobe (duration, dimensions, codecs, bitrate) into `media_metadata`.
 - Local thumbnails (from the site or generated with FFmpeg), stored in the app data folder.
 - Content hashing (`media_metadata.content_hash`) for true duplicate detection.
 - A Library screen: grid and list views, categories (video, audio, other), search, sort and filters.
 - Open, reveal, and remove from library (optionally delete the file), with missing-file detection.
+
+## Phase 7 scope (next): smart download management
+
+- A rule engine: match on domain, file type or MIME, size and time window, then set the folder, set the bandwidth or skip if the file exists. Rules can be switched on and off and ordered, and are tested against a table of cases.
+- Scheduling: start and pause windows, and a quiet-hours speed limit.
+- Retries with exponential backoff and jitter.
+- A low-disk-space check before each start and periodically while downloading.
+- Network change detection: pause when offline, resume when back online.
+- Crash-recovery hardening.

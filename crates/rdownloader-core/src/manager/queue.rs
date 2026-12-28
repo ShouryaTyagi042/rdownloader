@@ -143,6 +143,18 @@ impl DownloadManager {
     }
 
     /// Path of a completed download's file, if it still exists.
+    /// Points a completed download at its file's new location (after the
+    /// library moved it) and tells listeners.
+    pub async fn relocate_file(&self, id: DownloadId, path: &std::path::Path) -> Result<()> {
+        let dir = path.parent().map_or_default(|p| p.display().to_string());
+        self.inner
+            .repo
+            .relocate(id, &path.display().to_string(), &dir)
+            .await?;
+        self.publish(id).await?;
+        Ok(())
+    }
+
     pub async fn completed_file(&self, id: DownloadId) -> Result<PathBuf> {
         let record = self.inner.repo.get(id).await?;
         if record.status != TaskStatus::Completed {

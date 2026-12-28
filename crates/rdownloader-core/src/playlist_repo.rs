@@ -58,7 +58,7 @@ impl PlaylistRepository {
         let now = Utc::now();
         let entry_count = i64::try_from(entries.len()).unwrap_or(i64::MAX);
         let new_id = DownloadId::new().to_string();
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.begin_write().await?;
         let id = sqlx::query_scalar!(
             r"INSERT INTO playlists (id, source_url, title, extractor, thumbnail, entry_count, created_at, updated_at)
               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
@@ -183,7 +183,7 @@ impl PlaylistRepository {
 
     /// Marks which entries were chosen for the last batch.
     pub async fn set_selection(&self, id: &str, entry_ids: &[String]) -> Result<()> {
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.begin_write().await?;
         sqlx::query!(
             "UPDATE playlist_items SET selected = 0 WHERE playlist_id = ?1",
             id

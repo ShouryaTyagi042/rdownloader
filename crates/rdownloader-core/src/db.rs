@@ -53,6 +53,14 @@ impl Database {
         &self.pool
     }
 
+    /// Starts a write transaction that takes the write lock up front
+    /// (`BEGIN IMMEDIATE`). A deferred transaction that reads first fails
+    /// at once with `SQLITE_BUSY` if another connection writes in between;
+    /// an immediate one waits (`busy_timeout`) instead.
+    pub async fn begin_write(&self) -> Result<sqlx::Transaction<'static, sqlx::Sqlite>> {
+        Ok(self.pool.begin_with("BEGIN IMMEDIATE").await?)
+    }
+
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.path

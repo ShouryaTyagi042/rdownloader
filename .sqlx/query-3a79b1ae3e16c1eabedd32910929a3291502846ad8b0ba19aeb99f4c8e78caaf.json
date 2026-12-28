@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE library_items SET content_hash = ?2 WHERE download_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "3a79b1ae3e16c1eabedd32910929a3291502846ad8b0ba19aeb99f4c8e78caaf"
+}

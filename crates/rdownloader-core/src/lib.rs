@@ -10,6 +10,7 @@ pub mod engine;
 pub mod engine_settings;
 pub mod error;
 pub mod ipc;
+pub mod library;
 pub mod manager;
 pub mod media;
 pub mod playlist;
@@ -17,6 +18,7 @@ pub mod playlist_repo;
 pub mod repository;
 pub mod settings;
 pub mod task;
+pub mod tools;
 pub mod validation;
 
 pub use db::Database;

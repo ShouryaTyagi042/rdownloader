@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT l.download_id AS \"id!\", l.content_hash, d.file_path\n               FROM library_items l JOIN downloads d ON d.id = l.download_id\n               WHERE l.size_bytes = ?1 AND l.partial_hash = ?2 AND l.download_id <> ?3\n                 AND d.removed_at IS NULL AND l.missing = 0",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_items",
+            "name": "download_id"
+          }
+        }
+      },
+      {
+        "name": "content_hash",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_items",
+            "name": "content_hash"
+          }
+        }
+      },
+      {
+        "name": "file_path",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "file_path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "89b955aa9717623a42eff6af6d137efd7d39bd6597c1f22b17ed9898dbe795f3"
+}

@@ -1,9 +1,9 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { App } from "@/app/App";
-import { CommandError, updateEngineSettings } from "@/lib/ipc/commands";
+import { CommandError, updateEngineSettings, updateLibrarySettings } from "@/lib/ipc/commands";
 import { pickFolder } from "@/lib/ipc/dialog";
 import { useNavigationStore } from "@/stores/navigation-store";
 import { installBackend } from "@/test/backend";
@@ -30,9 +30,9 @@ describe("Settings screen", () => {
     installBackend();
     vi.mocked(pickFolder).mockResolvedValue("/Users/me/Downloads/RD");
     vi.mocked(updateEngineSettings).mockImplementation((s) => Promise.resolve(s));
-    await openSettings();
+    const engine = await openSettings();
 
-    await user.click(screen.getByRole("button", { name: /Choose/ }));
+    await user.click(within(engine).getByRole("button", { name: /Choose/ }));
     await waitFor(() => {
       expect(screen.getByLabelText(/Download folder/)).toHaveValue("/Users/me/Downloads/RD");
     });
@@ -56,9 +56,9 @@ describe("Settings screen", () => {
     const user = userEvent.setup();
     installBackend();
     vi.mocked(pickFolder).mockResolvedValue("/tmp/x");
-    await openSettings();
+    const engine = await openSettings();
 
-    await user.click(screen.getByRole("button", { name: /Choose/ }));
+    await user.click(within(engine).getByRole("button", { name: /Choose/ }));
     await user.click(await screen.findByRole("button", { name: "Use the Downloads folder" }));
     expect(screen.getByLabelText(/Download folder/)).toHaveValue("");
   });
@@ -76,5 +76,33 @@ describe("Settings screen", () => {
 
     await user.click(screen.getByRole("button", { name: "Save engine settings" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("existing absolute folder");
+  });
+});
+
+describe("Library settings", () => {
+  it("chooses category folders and saves them", async () => {
+    const user = userEvent.setup();
+    installBackend();
+    vi.mocked(pickFolder).mockResolvedValue("/Users/me/Movies");
+    vi.mocked(updateLibrarySettings).mockImplementation((s) => Promise.resolve(s));
+    await openSettings();
+    const form = await screen.findByRole("form", { name: "Library organisation" });
+
+    const choose = within(form).getByRole("button", { name: "Choose video folder" });
+    expect(choose).toBeDisabled();
+    await user.click(
+      within(form).getByLabelText("Move new downloads into a folder for their category"),
+    );
+    await user.click(choose);
+    expect(within(form).getByText("/Users/me/Movies")).toBeInTheDocument();
+    await user.click(within(form).getByRole("button", { name: "Save library settings" }));
+    expect(updateLibrarySettings).toHaveBeenCalledWith({
+      organizeByCategory: true,
+      folders: { video: "/Users/me/Movies" },
+    });
+    expect(await within(form).findByText("Saved")).toBeInTheDocument();
+
+    await user.click(within(form).getByRole("button", { name: "Clear video folder" }));
+    expect(within(form).queryByText("/Users/me/Movies")).toBeNull();
   });
 });

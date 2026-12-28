@@ -39,6 +39,8 @@ pub mod events {
     pub const REMOVED: &str = "downloads://removed";
     /// A URL to open in Media Capture (sent from the browser extension).
     pub const CAPTURE: &str = "capture://request";
+    /// The library changed (payload: the affected download id, or null).
+    pub const LIBRARY: &str = "library://changed";
 }
 
 /// Machine-readable error category for the UI.

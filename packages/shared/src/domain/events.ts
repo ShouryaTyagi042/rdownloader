@@ -5,4 +5,5 @@ export const EVENTS = {
   engine: "engine://health",
   removed: "downloads://removed",
   capture: "capture://request",
+  library: "library://changed",
 } as const;

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO library_items (download_id, added_at, updated_at) VALUES (?1, ?2, ?3)\n             ON CONFLICT (download_id) DO UPDATE SET status = 'pending', updated_at = ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "efa28417af6531ec25a4e3049b68b4423b6a5bd6acdf640473d2804f72a68541"
+}

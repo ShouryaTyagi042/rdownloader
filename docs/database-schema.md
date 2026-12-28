@@ -82,10 +82,23 @@ resubmitted"). Indexed on `(download_id, at)`. Written in the same transaction a
 - `idx_download_sources_url` on `download_sources(url)` speeds up the duplicate check.
 - Playlist batch defaults are stored as JSON under the `playlist.defaults` key in `settings`.
 
+### Migration 0006: media library
+
+- `library_items`: one row per completed download, `ON DELETE CASCADE`.
+  - Processing: `status` (`pending` / `ready` / `failed`), `error`, `missing`.
+  - Category: `category` (automatic) and `category_override` (set by the user). Both use `video`, `audio`, `podcast`, `course`, `image`, `document` or `other`.
+  - ffprobe metadata: `size_bytes`, `container`, `duration_ms`, `width`, `height`, `vcodec`, `acodec`, `bitrate`, and `has_thumbnail`.
+  - Hashes: `partial_hash` (BLAKE3 of size + first and last MiB) and `content_hash` (full BLAKE3, only for duplicate candidates).
+  - `added_at` (when the download completed) and `updated_at`.
+  - Indexed on `added_at`, `(category, category_override)`, `(size_bytes, partial_hash)`, `content_hash` and `status`.
+- `library_fts`: an FTS5 table over `title` and `filename` (`unicode61`, diacritics removed), keyed by `library_items.rowid`. A trigger deletes the index row with its item.
+- `media_metadata.content_hash` and its index are dropped. Hashes live on the library row.
+- Organising settings are stored as JSON under the `library.settings` key in `settings`.
+
 ## Planned tables
 
 | Table            | Phase | Purpose                                                                                      |
 | ---------------- | ----- | -------------------------------------------------------------------------------------------- |
 | `media_metadata` | 4/6   | ffprobe / yt-dlp metadata: title, duration, dimensions, codecs, thumbnail path, content hash |
 
-`media_metadata` gains ffprobe columns and local thumbnail paths in Phase 6.
+Phase 7 adds rule and schedule tables.

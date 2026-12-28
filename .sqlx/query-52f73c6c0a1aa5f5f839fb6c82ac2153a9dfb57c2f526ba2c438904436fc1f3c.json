@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE library_items SET status = 'pending', updated_at = ?1\n             WHERE status = 'failed' OR missing = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "52f73c6c0a1aa5f5f839fb6c82ac2153a9dfb57c2f526ba2c438904436fc1f3c"
+}

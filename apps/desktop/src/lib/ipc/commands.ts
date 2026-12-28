@@ -9,6 +9,11 @@ import {
   type ExtractionErrorKind,
   type IpcError,
   type IpcErrorCode,
+  type Category,
+  type LibraryItem,
+  type LibraryPage,
+  type LibraryQuery,
+  type LibrarySettings,
   type MediaExtractionResult,
   type PlaylistDefaults,
   type PlaylistDownloadRequest,
@@ -159,4 +164,33 @@ export function getPlaylistDefaults(): Promise<PlaylistDefaults> {
 
 export function updatePlaylistDefaults(defaults: PlaylistDefaults): Promise<PlaylistDefaults> {
   return call<PlaylistDefaults>("update_playlist_defaults", { defaults });
+}
+
+export function listLibrary(query: LibraryQuery): Promise<LibraryPage> {
+  return call<LibraryPage>("list_library", { query });
+}
+
+export function getLibraryItem(id: DownloadId): Promise<LibraryItem> {
+  return call<LibraryItem>("get_library_item", { id });
+}
+
+/** `null` returns the item to its automatic category. */
+export function setLibraryCategory(
+  id: DownloadId,
+  category: Category | null,
+): Promise<LibraryItem> {
+  return call<LibraryItem>("set_library_category", { id, category });
+}
+
+/** Re-processes failed and missing items; resolves to how many. */
+export function rescanLibrary(): Promise<number> {
+  return call<number>("rescan_library");
+}
+
+export function getLibrarySettings(): Promise<LibrarySettings> {
+  return call<LibrarySettings>("get_library_settings");
+}
+
+export function updateLibrarySettings(settings: LibrarySettings): Promise<LibrarySettings> {
+  return call<LibrarySettings>("update_library_settings", { settings });
 }

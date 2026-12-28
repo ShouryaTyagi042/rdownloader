@@ -1,0 +1,122 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT d.file_path, d.filename, s.url AS \"url?\", s.page_url AS \"page_url?\",\n                      s.origin AS \"origin?\", mm.title AS \"title?\", mm.extractor AS \"extractor?\",\n                      l.category_override,\n                      (SELECT p.title FROM playlist_items i JOIN playlists p ON p.id = i.playlist_id\n                        WHERE i.download_id = d.id LIMIT 1) AS \"playlist_title?: String\"\n               FROM library_items l\n               JOIN downloads d ON d.id = l.download_id\n               LEFT JOIN download_sources s ON s.download_id = d.id\n               LEFT JOIN media_metadata mm ON mm.download_id = d.id\n               WHERE l.download_id = ?1 AND d.removed_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "file_path",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "file_path"
+          }
+        }
+      },
+      {
+        "name": "filename",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "filename"
+          }
+        }
+      },
+      {
+        "name": "url?",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_sources",
+            "name": "url"
+          }
+        }
+      },
+      {
+        "name": "page_url?",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_sources",
+            "name": "page_url"
+          }
+        }
+      },
+      {
+        "name": "origin?",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_sources",
+            "name": "origin"
+          }
+        }
+      },
+      {
+        "name": "title?",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media_metadata",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "extractor?",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media_metadata",
+            "name": "extractor"
+          }
+        }
+      },
+      {
+        "name": "category_override",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_items",
+            "name": "category_override"
+          }
+        }
+      },
+      {
+        "name": "playlist_title?: String",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "playlists",
+            "name": "title"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "4b09ce30d13f1d6c01e7fc8c5027b73092e24687585bc1904c2c6912e24dffe5"
+}

@@ -8,13 +8,20 @@
  *
  * Everything above the IPC layer (stores, models, components) runs for real.
  */
-import type { DownloadTask, EngineHealth, ProgressEvent } from "@rdownloader/shared";
+import type {
+  DownloadTask,
+  EngineHealth,
+  LibraryItem,
+  LibraryPage,
+  ProgressEvent,
+} from "@rdownloader/shared";
 import { vi } from "vitest";
 
 import * as commands from "@/lib/ipc/commands";
 import * as events from "@/lib/ipc/events";
 import { resetCaptureStore } from "@/stores/capture-store";
 import { resetDownloadsStore } from "@/stores/downloads-store";
+import { resetLibraryStore } from "@/stores/library-store";
 import { resetPlaylistStore } from "@/stores/playlist-store";
 
 export function makeTask(overrides: Partial<Record<string, unknown>> = {}): DownloadTask {
@@ -38,12 +45,63 @@ export function makeTask(overrides: Partial<Record<string, unknown>> = {}): Down
   };
 }
 
+export function emptyLibraryPage(): LibraryPage {
+  return {
+    items: [],
+    total: 0,
+    counts: {
+      all: 0,
+      video: 0,
+      audio: 0,
+      podcast: 0,
+      course: 0,
+      image: 0,
+      document: 0,
+      other: 0,
+      duplicates: 0,
+    },
+    recent: [],
+    pending: 0,
+    toolsAvailable: true,
+  };
+}
+
+export function makeLibraryItem(overrides: Partial<LibraryItem> = {}): LibraryItem {
+  return {
+    id: "00000000-0000-4000-8000-0000000000a1",
+    title: "Big Buck Bunny",
+    filename: "Big Buck Bunny.mp4",
+    filePath: "/Users/me/Downloads/Big Buck Bunny.mp4",
+    sourceUrl: "https://video.example/bbb",
+    extractor: "Example",
+    category: "video",
+    categoryOverridden: false,
+    status: "ready",
+    error: null,
+    missing: false,
+    sizeBytes: 340_000_000,
+    container: "mov,mp4,m4a",
+    duration: 596,
+    width: 1920,
+    height: 1080,
+    vcodec: "h264",
+    acodec: "aac",
+    bitrate: 4_500_000,
+    hasThumbnail: true,
+    duplicateCount: 0,
+    addedAt: "2026-12-28T10:00:00Z",
+    updatedAt: "2026-12-28T10:00:05Z",
+    ...overrides,
+  };
+}
+
 export interface Backend {
   emitTask: (task: DownloadTask) => void;
   emitProgress: (event: ProgressEvent) => void;
   emitHealth: (health: EngineHealth) => void;
   emitRemoved: (id: string) => void;
   emitCapture: (url: string) => void;
+  emitLibrary: (id: string | null) => void;
 }
 
 export function installBackend(
@@ -55,11 +113,13 @@ export function installBackend(
     health?: (h: EngineHealth) => void;
     removed?: (id: string) => void;
     capture?: (url: string) => void;
+    library?: (id: string | null) => void;
   } = {};
   const unlisten = () => undefined;
   resetDownloadsStore();
   resetCaptureStore();
   resetPlaylistStore();
+  resetLibraryStore();
 
   vi.mocked(events.onTaskChanged).mockImplementation((h) => {
     handlers.task = h;
@@ -85,6 +145,15 @@ export function installBackend(
   });
   vi.mocked(commands.getMediaHealth).mockResolvedValue({ state: "running", version: "2026.12.12" });
 
+  vi.mocked(events.onLibraryChanged).mockImplementation((h) => {
+    handlers.library = h;
+    return Promise.resolve(unlisten);
+  });
+  vi.mocked(commands.listLibrary).mockResolvedValue(emptyLibraryPage());
+  vi.mocked(commands.getLibrarySettings).mockResolvedValue({
+    organizeByCategory: false,
+    folders: {},
+  });
   vi.mocked(commands.listPlaylists).mockResolvedValue([]);
   vi.mocked(commands.getPlaylistDefaults).mockResolvedValue({
     profile: "best",
@@ -121,5 +190,6 @@ export function installBackend(
     emitHealth: (h) => handlers.health?.(h),
     emitRemoved: (id) => handlers.removed?.(id),
     emitCapture: (url) => handlers.capture?.(url),
+    emitLibrary: (id) => handlers.library?.(id),
   };
 }

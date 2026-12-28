@@ -1379,3 +1379,6 @@ async fn importing_a_just_fetched_playlist_reuses_the_extraction() {
         "refresh re-reads"
     );
 }
+
+#[path = "library_tests.rs"]
+mod library_tests;

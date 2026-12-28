@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(*) AS \"n!: i64\" FROM library_items l JOIN downloads d ON d.id = l.download_id\n               WHERE d.removed_at IS NULL\n                 AND (?1 IS NULL OR COALESCE(l.category_override, l.category) = ?1)\n                 AND (?2 IS NULL OR l.rowid IN (SELECT rowid FROM library_fts WHERE library_fts MATCH ?2))\n                 AND (?3 = 0 OR EXISTS (SELECT 1 FROM library_items o JOIN downloads od ON od.id = o.download_id\n                      WHERE o.content_hash = l.content_hash AND o.download_id <> l.download_id\n                        AND od.removed_at IS NULL))",
+  "describe": {
+    "columns": [
+      {
+        "name": "n!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "594d80bdf9f68cf79973389b5cf2eb96a7e75063db15e6474de8301f8c5f08db"
+}

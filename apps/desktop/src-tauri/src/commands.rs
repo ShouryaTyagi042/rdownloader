@@ -9,6 +9,9 @@ use rdownloader_core::download::{
 use rdownloader_core::engine::EngineHealth;
 use rdownloader_core::engine_settings::EngineSettings;
 use rdownloader_core::ipc::{AppInfo, IpcError};
+use rdownloader_core::library::{
+    Category, LibraryItem, LibraryPage, LibraryQuery, LibrarySettings,
+};
 use tauri::{AppHandle, Runtime, State};
 use tauri_plugin_opener::OpenerExt;
 
@@ -151,6 +154,52 @@ pub async fn update_playlist_defaults(
     Ok(state.manager.update_playlist_defaults(defaults).await?)
 }
 
+/// The library view: matching items, counts, recent additions.
+#[tauri::command]
+pub async fn list_library(
+    state: State<'_, AppState>,
+    query: Option<LibraryQuery>,
+) -> CommandResult<LibraryPage> {
+    Ok(state.library.list(&query.unwrap_or_default()).await?)
+}
+
+#[tauri::command]
+pub async fn get_library_item(
+    state: State<'_, AppState>,
+    id: DownloadId,
+) -> CommandResult<LibraryItem> {
+    Ok(state.library.item(id).await?)
+}
+
+/// Sets the item's category; `null` returns to the automatic one.
+#[tauri::command]
+pub async fn set_library_category(
+    state: State<'_, AppState>,
+    id: DownloadId,
+    category: Option<Category>,
+) -> CommandResult<LibraryItem> {
+    Ok(state.library.set_category(id, category).await?)
+}
+
+/// Processes failed and missing items again; returns how many.
+#[tauri::command]
+pub async fn rescan_library(state: State<'_, AppState>) -> CommandResult<u32> {
+    Ok(state.library.rescan().await?)
+}
+
+#[tauri::command]
+pub async fn get_library_settings(state: State<'_, AppState>) -> CommandResult<LibrarySettings> {
+    Ok(state.library.settings().await?)
+}
+
+#[tauri::command]
+pub async fn update_library_settings(
+    state: State<'_, AppState>,
+    settings: LibrarySettings,
+) -> CommandResult<LibrarySettings> {
+    Ok(state.library.update_settings(settings).await?)
+}
+
 /// Reads formats, subtitles and playlist entries for a media page.
 #[tauri::command]
 pub async fn extract_media(
@@ -248,7 +297,7 @@ mod tests {
         let db_path = dir.path().join("test.db");
         let downloads = dir.path().join("downloads");
         std::fs::create_dir(&downloads).unwrap();
-        let (db, manager) = tauri::async_runtime::block_on(async {
+        let (db, manager, library) = tauri::async_runtime::block_on(async {
             let db = Database::open(&db_path).await.unwrap();
             let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
             let engine = Aria2Engine::start(
@@ -262,13 +311,21 @@ mod tests {
             );
             let manager = DownloadManager::new(db.clone(), Arc::new(engine), downloads);
             manager.start(rx);
-            (db, manager)
+            let library = rdownloader_core::library::LibraryService::new(
+                db.clone(),
+                manager.clone(),
+                Arc::new(rdownloader_media::FfmpegProber::with_paths(None, None)),
+                dir.path().join("thumbs"),
+            );
+            library.start();
+            (db, manager, library)
         });
 
         let app = mock_builder()
             .manage(AppState {
                 db,
                 manager,
+                library,
                 bridge: tokio::sync::Mutex::new(None),
             })
             .invoke_handler(tauri::generate_handler![
@@ -290,6 +347,12 @@ mod tests {
                 download_playlist,
                 get_playlist_defaults,
                 update_playlist_defaults,
+                list_library,
+                get_library_item,
+                set_library_category,
+                rescan_library,
+                get_library_settings,
+                update_library_settings,
             ])
             .build(mock_context(noop_assets()))
             .unwrap();
@@ -481,6 +544,50 @@ mod tests {
             &f.webview,
             "update_playlist_defaults",
             json!({ "defaults": defaults }),
+        )
+        .unwrap_err();
+        assert_eq!(bad["code"], "VALIDATION");
+    }
+
+    #[test]
+    fn library_commands_over_ipc() {
+        let f = fixture();
+        let page = invoke(
+            &f.webview,
+            "list_library",
+            json!({ "query": { "search": "x" } }),
+        )
+        .unwrap();
+        assert_eq!(page["total"], 0);
+        assert_eq!(page["counts"]["all"], 0);
+        assert_eq!(page["toolsAvailable"], false);
+        let page = invoke(&f.webview, "list_library", json!({})).unwrap();
+        assert_eq!(page["items"], json!([]));
+        let missing = invoke(
+            &f.webview,
+            "set_library_category",
+            json!({ "id": "6f1c2a8e-3b4d-4e5f-9a0b-1c2d3e4f5a6b", "category": "course" }),
+        )
+        .unwrap_err();
+        assert_eq!(missing["code"], "NOT_FOUND");
+        assert_eq!(invoke(&f.webview, "rescan_library", json!({})).unwrap(), 0);
+
+        let settings = invoke(&f.webview, "get_library_settings", json!({})).unwrap();
+        assert_eq!(
+            settings,
+            json!({ "organizeByCategory": false, "folders": {} })
+        );
+        let saved = invoke(
+            &f.webview,
+            "update_library_settings",
+            json!({ "settings": { "organizeByCategory": true, "folders": { "video": "/Users/me/Movies" } } }),
+        )
+        .unwrap();
+        assert_eq!(saved["folders"]["video"], "/Users/me/Movies");
+        let bad = invoke(
+            &f.webview,
+            "update_library_settings",
+            json!({ "settings": { "organizeByCategory": true, "folders": { "audio": "Music" } } }),
         )
         .unwrap_err();
         assert_eq!(bad["code"], "VALIDATION");

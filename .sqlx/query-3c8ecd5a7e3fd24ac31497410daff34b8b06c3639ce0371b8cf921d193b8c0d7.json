@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(*) AS \"n!: i64\" FROM library_items l JOIN downloads d ON d.id = l.download_id\n               WHERE l.status = 'pending' AND d.removed_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "n!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3c8ecd5a7e3fd24ac31497410daff34b8b06c3639ce0371b8cf921d193b8c0d7"
+}

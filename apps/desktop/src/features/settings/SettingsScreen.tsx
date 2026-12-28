@@ -3,6 +3,7 @@ import { Separator } from "@/components/ui/separator";
 
 import { AboutPanel } from "./AboutPanel";
 import { EngineSettingsForm } from "./EngineSettingsForm";
+import { LibrarySettingsForm } from "./LibrarySettingsForm";
 import { PlaylistDefaultsForm } from "./PlaylistDefaultsForm";
 
 export function SettingsScreen() {
@@ -10,7 +11,7 @@ export function SettingsScreen() {
     <>
       <ScreenHeader
         title="Settings"
-        description="Download engine, playlist defaults and app information."
+        description="Download engine, playlists, library and app information."
       />
       <div className="space-y-6 px-8 pb-8">
         <Separator />
@@ -26,6 +27,13 @@ export function SettingsScreen() {
             Playlists
           </h2>
           <PlaylistDefaultsForm />
+        </section>
+        <Separator />
+        <section aria-labelledby="library-heading" className="space-y-3">
+          <h2 id="library-heading" className="text-sm font-medium">
+            Library
+          </h2>
+          <LibrarySettingsForm />
         </section>
         <Separator />
         <AboutPanel />

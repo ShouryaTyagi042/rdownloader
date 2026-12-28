@@ -4,22 +4,23 @@ A local-first, media-first download manager for macOS (Windows later): a Tauri 2
 Rust core, aria2 for general downloads, yt-dlp + FFmpeg for media, and a Chrome extension that talks
 to the app over Native Messaging. No cloud backend.
 
-> **Status:** Phase 5 complete: media pages and whole playlists. Pick entries, a quality and a
-> naming template, and RDownloader queues them, skipping what you already have. See
+> **Status:** Phase 6 complete: finished downloads land in a searchable library with metadata,
+> thumbnails, automatic categories and duplicate detection, optionally filed into folders per
+> category. See
 > [`docs/implementation-status.md`](docs/implementation-status.md).
 
 ## Prerequisites
 
-| Tool                     | Version used         | Install                                                                       |
-| ------------------------ | -------------------- | ----------------------------------------------------------------------------- |
-| Node.js                  | ≥ 22.12 (22.16 used) | [nvm](https://github.com/nvm-sh/nvm)                                          |
-| pnpm                     | 10.x                 | `corepack enable && corepack prepare pnpm@10 --activate`                      |
-| Rust                     | stable (1.101 used)  | [rustup](https://rustup.rs)                                                   |
-| Xcode Command Line Tools | —                    | `xcode-select --install`                                                      |
-| sqlx-cli                 | 0.9                  | `cargo install sqlx-cli --no-default-features --features sqlite,rustls`       |
-| aria2                    | 1.37                 | `brew install aria2` (**required**; also needed by the Rust tests)            |
-| yt-dlp                   | recent               | `brew install yt-dlp` (**required** for media; also needed by the Rust tests) |
-| FFmpeg                   | 7.x                  | `brew install ffmpeg` (**required** for media; also needed by the Rust tests) |
+| Tool                     | Version used         | Install                                                                               |
+| ------------------------ | -------------------- | ------------------------------------------------------------------------------------- |
+| Node.js                  | ≥ 22.12 (22.16 used) | [nvm](https://github.com/nvm-sh/nvm)                                                  |
+| pnpm                     | 10.x                 | `corepack enable && corepack prepare pnpm@10 --activate`                              |
+| Rust                     | stable (1.101 used)  | [rustup](https://rustup.rs)                                                           |
+| Xcode Command Line Tools | —                    | `xcode-select --install`                                                              |
+| sqlx-cli                 | 0.9                  | `cargo install sqlx-cli --no-default-features --features sqlite,rustls`               |
+| aria2                    | 1.37                 | `brew install aria2` (**required**; also needed by the Rust tests)                    |
+| yt-dlp                   | recent               | `brew install yt-dlp` (**required** for media; also needed by the Rust tests)         |
+| FFmpeg                   | 7.x                  | `brew install ffmpeg` (**required** for media and library metadata; includes ffprobe) |
 
 `pnpm@latest` (12.x) does not start under the corepack bundled with Node 22.16, so pnpm is pinned to 10.
 

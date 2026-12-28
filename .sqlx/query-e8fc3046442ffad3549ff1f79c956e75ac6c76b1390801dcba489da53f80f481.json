@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE downloads SET file_path = ?2, destination_dir = ?3, updated_at = ?4\n             WHERE id = ?1 AND status = 'completed'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "e8fc3046442ffad3549ff1f79c956e75ac6c76b1390801dcba489da53f80f481"
+}

@@ -1,0 +1,285 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT l.download_id AS \"id!\", l.status, l.category, l.category_override,\n                      l.size_bytes, l.container, l.duration_ms, l.width, l.height, l.vcodec,\n                      l.acodec, l.bitrate, l.has_thumbnail AS \"has_thumbnail!: bool\",\n                      l.missing AS \"missing!: bool\", l.error,\n                      l.added_at AS \"added_at!: DateTime<Utc>\", l.updated_at AS \"updated_at!: DateTime<Utc>\",\n                      d.filename, d.file_path, s.url AS \"url?\", mm.title AS \"title?\",\n                      mm.extractor AS \"extractor?\",\n                      (SELECT COUNT(*) FROM library_items o JOIN downloads od ON od.id = o.download_id\n                        WHERE o.content_hash = l.content_hash AND o.download_id <> l.download_id\n                          AND od.removed_at IS NULL) AS \"dups!: i64\"\n               FROM library_items l\n               JOIN downloads d ON d.id = l.download_id\n               LEFT JOIN download_sources s ON s.download_id = d.id\n               LEFT JOIN media_metadata mm ON mm.download_id = d.id\n               WHERE d.removed_at IS NULL\n                 AND (?1 IS NULL OR COALESCE(l.category_override, l.category) = ?1)\n                 AND (?2 IS NULL OR l.rowid IN (SELECT rowid FROM library_fts WHERE library_fts MATCH ?2))\n                 AND (?3 = 0 OR EXISTS (SELECT 1 FROM library_items o JOIN downloads od ON od.id = o.download_id\n                      WHERE o.content_hash = l.content_hash AND o.download_id <> l.download_id\n                        AND od.removed_at IS NULL))\n                 AND (?4 IS NULL OR l.download_id = ?4)\n               ORDER BY\n                 CASE WHEN ?5 = 'title' THEN COALESCE(mm.title, d.filename) END COLLATE NOCASE ASC,\n                 CASE WHEN ?5 = 'size' THEN l.size_bytes END DESC,\n                 CASE WHEN ?5 = 'duration' THEN l.duration_ms END DESC,\n                 l.added_at DESC\n               LIMIT ?6",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_items",
+            "name": "download_id"
+          }
+        }
+      },
+      {
+        "name": "status",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_items",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "category",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_items",
+            "name": "category"
+          }
+        }
+      },
+      {
+        "name": "category_override",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_items",
+            "name": "category_override"
+          }
+        }
+      },
+      {
+        "name": "size_bytes",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "library_items",
+            "name": "size_bytes"
+          }
+        }
+      },
+      {
+        "name": "container",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_items",
+            "name": "container"
+          }
+        }
+      },
+      {
+        "name": "duration_ms",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "library_items",
+            "name": "duration_ms"
+          }
+        }
+      },
+      {
+        "name": "width",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "library_items",
+            "name": "width"
+          }
+        }
+      },
+      {
+        "name": "height",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "library_items",
+            "name": "height"
+          }
+        }
+      },
+      {
+        "name": "vcodec",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_items",
+            "name": "vcodec"
+          }
+        }
+      },
+      {
+        "name": "acodec",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_items",
+            "name": "acodec"
+          }
+        }
+      },
+      {
+        "name": "bitrate",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "library_items",
+            "name": "bitrate"
+          }
+        }
+      },
+      {
+        "name": "has_thumbnail!: bool",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "library_items",
+            "name": "has_thumbnail"
+          }
+        }
+      },
+      {
+        "name": "missing!: bool",
+        "ordinal": 13,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "library_items",
+            "name": "missing"
+          }
+        }
+      },
+      {
+        "name": "error",
+        "ordinal": 14,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_items",
+            "name": "error"
+          }
+        }
+      },
+      {
+        "name": "added_at!: DateTime<Utc>",
+        "ordinal": 15,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_items",
+            "name": "added_at"
+          }
+        }
+      },
+      {
+        "name": "updated_at!: DateTime<Utc>",
+        "ordinal": 16,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_items",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "name": "filename",
+        "ordinal": 17,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "filename"
+          }
+        }
+      },
+      {
+        "name": "file_path",
+        "ordinal": 18,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "file_path"
+          }
+        }
+      },
+      {
+        "name": "url?",
+        "ordinal": 19,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_sources",
+            "name": "url"
+          }
+        }
+      },
+      {
+        "name": "title?",
+        "ordinal": 20,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media_metadata",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "extractor?",
+        "ordinal": 21,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media_metadata",
+            "name": "extractor"
+          }
+        }
+      },
+      {
+        "name": "dups!: i64",
+        "ordinal": 22,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "b079474f4f24b4e6dae555c0d5f96e88927addd2a17f7bfc38fa7c5e9cd37821"
+}

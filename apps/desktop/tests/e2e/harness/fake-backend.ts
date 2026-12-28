@@ -11,6 +11,9 @@ import type {
   DownloadTask,
   EngineHealth,
   EngineSettings,
+  LibraryItem,
+  LibraryQuery,
+  LibrarySettings,
   PlaylistDefaults,
   PlaylistDownloadRequest,
   PlaylistDownloadResult,
@@ -46,6 +49,110 @@ let playlistDefaults: PlaylistDefaults = {
   skipExisting: true,
   subtitles: [],
 };
+/** A small library, as the backend's workers would have produced it. */
+function libraryItem(n: number, overrides: Partial<LibraryItem>): LibraryItem {
+  return {
+    id: `00000000-0000-4000-8000-00000000a${String(n).padStart(3, "0")}`,
+    title: "",
+    filename: "",
+    filePath: null,
+    sourceUrl: "https://video.example/x",
+    extractor: null,
+    category: "other",
+    categoryOverridden: false,
+    status: "ready",
+    error: null,
+    missing: false,
+    sizeBytes: 1_000_000,
+    container: null,
+    duration: null,
+    width: null,
+    height: null,
+    vcodec: null,
+    acodec: null,
+    bitrate: null,
+    // The e2e harness can't serve the app's thumb: scheme.
+    hasThumbnail: false,
+    duplicateCount: 0,
+    addedAt: new Date(Date.UTC(2026, 11, 28, 9, n)).toISOString(),
+    updatedAt: new Date(Date.UTC(2026, 11, 28, 9, n)).toISOString(),
+    ...overrides,
+  };
+}
+const library: LibraryItem[] = [
+  libraryItem(1, {
+    title: "Sintel",
+    filename: "Sintel.mp4",
+    category: "video",
+    duration: 888,
+    width: 1920,
+    height: 1080,
+    sizeBytes: 330_000_000,
+  }),
+  libraryItem(2, {
+    title: "Tears of Steel",
+    filename: "Tears of Steel.mp4",
+    category: "video",
+    duration: 734,
+    width: 1280,
+    height: 720,
+    duplicateCount: 1,
+  }),
+  libraryItem(3, {
+    title: "Tears of Steel (copy)",
+    filename: "Tears of Steel (1).mp4",
+    category: "video",
+    duration: 734,
+    width: 1280,
+    height: 720,
+    duplicateCount: 1,
+  }),
+  libraryItem(4, {
+    title: "Open Source Podcast Episode 12",
+    filename: "ep12.mp3",
+    category: "podcast",
+    duration: 2700,
+  }),
+  libraryItem(5, { title: "Rust manual", filename: "rust.pdf", category: "document" }),
+];
+let librarySettings: LibrarySettings = { organizeByCategory: false, folders: {} };
+
+function listLibrary(q: LibraryQuery) {
+  const words = (q.search ?? "").toLowerCase().split(/\W+/).filter(Boolean);
+  const matches = library.filter((i) =>
+    words.every((w) =>
+      `${i.title} ${i.filename}`
+        .toLowerCase()
+        .split(/\W+/)
+        .some((t) => t.startsWith(w)),
+    ),
+  );
+  const counts = {
+    all: 0,
+    video: 0,
+    audio: 0,
+    podcast: 0,
+    course: 0,
+    image: 0,
+    document: 0,
+    other: 0,
+    duplicates: 0,
+  };
+  for (const i of matches) {
+    counts.all += 1;
+    counts[i.category] += 1;
+    if (i.duplicateCount > 0) counts.duplicates += 1;
+  }
+  const items = matches
+    .filter((i) => (q.category ? i.category === q.category : true))
+    .filter((i) => (q.duplicatesOnly ? i.duplicateCount > 0 : true))
+    .sort((a, b) =>
+      q.sort === "title" ? a.title.localeCompare(b.title) : b.addedAt.localeCompare(a.addedAt),
+    );
+  const recent = [...library].sort((a, b) => b.addedAt.localeCompare(a.addedAt)).slice(0, 8);
+  return { items, total: items.length, counts, recent, pending: 0, toolsAvailable: true };
+}
+
 const PLAYLIST_TITLES = ["Sintel", "Tears of Steel", "Cosmos Laundromat"];
 
 function playlistFor(url: string): PlaylistView {
@@ -346,6 +453,25 @@ function handle(cmd: string, args: Args): unknown {
     case "update_playlist_defaults":
       playlistDefaults = args.defaults as PlaylistDefaults;
       return playlistDefaults;
+    case "list_library":
+      return listLibrary(args.query ?? {});
+    case "set_library_category": {
+      const item = library.find((i) => i.id === args.id);
+      if (!item) fail("NOT_FOUND", `download ${String(args.id)} does not exist`);
+      const category = args.category as LibraryItem["category"] | null;
+      Object.assign(item, {
+        category: category ?? item.category,
+        categoryOverridden: category !== null,
+      });
+      return item;
+    }
+    case "rescan_library":
+      return 0;
+    case "get_library_settings":
+      return librarySettings;
+    case "update_library_settings":
+      librarySettings = args.settings as LibrarySettings;
+      return librarySettings;
     case "plugin:dialog|open":
       return "/Users/e2e/Picked Folder";
     default:

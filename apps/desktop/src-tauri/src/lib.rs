@@ -6,9 +6,11 @@
 
 mod commands;
 mod state;
+mod thumbs;
 
 use rdownloader_core::ManagerEvent;
 use rdownloader_core::ipc::{ProgressEvent, events};
+use rdownloader_core::library::LibraryEvent;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime};
 use tokio::sync::broadcast::error::RecvError;
 use tracing_subscriber::EnvFilter;
@@ -22,11 +24,16 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .register_asynchronous_uri_scheme_protocol(thumbs::SCHEME, thumbs::handle)
         .setup(|app| {
             let state = tauri::async_runtime::block_on(AppState::initialise(app.handle()))?;
             tauri::async_runtime::spawn(forward_events(
                 app.handle().clone(),
                 state.manager.subscribe(),
+            ));
+            tauri::async_runtime::spawn(forward_library_events(
+                app.handle().clone(),
+                state.library.subscribe(),
             ));
             tauri::async_runtime::spawn(exit_on_signal(app.handle().clone()));
             app.manage(state);
@@ -58,6 +65,12 @@ pub fn run() {
             commands::download_playlist,
             commands::get_playlist_defaults,
             commands::update_playlist_defaults,
+            commands::list_library,
+            commands::get_library_item,
+            commands::set_library_category,
+            commands::rescan_library,
+            commands::get_library_settings,
+            commands::update_library_settings,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build the RDownloader application");
@@ -93,6 +106,26 @@ async fn forward_events<R: Runtime>(
         };
         if let Err(e) = result {
             tracing::warn!(error = %e, "could not emit event to the UI");
+        }
+    }
+}
+
+/// Relays library changes to the webview.
+async fn forward_library_events<R: Runtime>(
+    app: AppHandle<R>,
+    mut rx: tokio::sync::broadcast::Receiver<LibraryEvent>,
+) {
+    loop {
+        match rx.recv().await {
+            Ok(LibraryEvent::Changed(id)) => {
+                if let Err(e) = app.emit(events::LIBRARY, id) {
+                    tracing::warn!(error = %e, "could not emit library event");
+                }
+            }
+            Err(RecvError::Lagged(_)) => {
+                let _ = app.emit(events::LIBRARY, None::<String>);
+            }
+            Err(RecvError::Closed) => break,
         }
     }
 }

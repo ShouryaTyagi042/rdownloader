@@ -337,7 +337,7 @@ impl DownloadRepository {
                 source,
             })?;
 
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.begin_write().await?;
         sqlx::query!(
             r"INSERT INTO downloads (id, status, paused_by_user, filename, destination_dir,
                 connections, speed_limit_bps, checksum, created_at, updated_at, kind, media_options)
@@ -467,7 +467,7 @@ impl DownloadRepository {
     pub async fn mark_removed(&self, id: DownloadId) -> Result<()> {
         let id_str = id.to_string();
         let now = Utc::now();
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.begin_write().await?;
         let status = sqlx::query_scalar!(
             "UPDATE downloads SET removed_at = ?2, updated_at = ?2 WHERE id = ?1 AND removed_at IS NULL RETURNING status",
             id_str,
@@ -486,6 +486,31 @@ impl DownloadRepository {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
+        Ok(())
+    }
+
+    /// Records that a completed download's file moved (library organising).
+    pub async fn relocate(
+        &self,
+        id: DownloadId,
+        file_path: &str,
+        destination_dir: &str,
+    ) -> Result<()> {
+        let key = id.to_string();
+        let now = Utc::now();
+        let done = sqlx::query!(
+            "UPDATE downloads SET file_path = ?2, destination_dir = ?3, updated_at = ?4
+             WHERE id = ?1 AND status = 'completed'",
+            key,
+            file_path,
+            destination_dir,
+            now
+        )
+        .execute(self.db.pool())
+        .await?;
+        if done.rows_affected() == 0 {
+            return Err(CoreError::NotFound(id));
+        }
         Ok(())
     }
 
@@ -525,7 +550,7 @@ impl DownloadRepository {
         ctx: &Transition,
     ) -> Result<TransitionOutcome> {
         let id_str = id.to_string();
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.begin_write().await?;
         let current = sqlx::query_scalar!("SELECT status FROM downloads WHERE id = ?1", id_str)
             .fetch_optional(&mut *tx)
             .await?

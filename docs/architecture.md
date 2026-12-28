@@ -111,6 +111,31 @@ React UI ── lib/ipc/commands.ts ──invoke──► src-tauri/commands.rs 
   - per-entry live status and playlist progress.
 - A recent-playlists list sits on the empty Capture screen, and Settings holds the playlist defaults.
 
+## What Phase 6 added
+
+- `crates/rdownloader-media`: ffprobe metadata and ffmpeg thumbnails behind core's `MediaProber` trait.
+- `rdownloader_core::library` (ADR 0011):
+  - categorisation rules;
+  - the repository, with FTS5 search;
+  - partial/full BLAKE3 hashing on the blocking pool;
+  - moving files into category folders;
+  - `LibraryService`, with two background workers following the manager's events.
+- `rdownloader_core::tools`: program lookup shared with the yt-dlp engine.
+- Desktop:
+  - a `thumb:` URI scheme serves thumbnails by download id only;
+  - library changes reach the UI as `library://changed`;
+  - six library commands.
+- Library screen:
+  - search;
+  - type filters with counts, plus duplicates;
+  - recently downloaded;
+  - a card grid with thumbnails and facts;
+  - open, reveal and recategorise.
+
+  Settings has a category-folder section.
+
+- All write transactions now use `BEGIN IMMEDIATE` (`Database::begin_write`).
+
 ## Crate and package boundaries
 
 ```text
@@ -170,3 +195,4 @@ Recorded as ADRs in [`adr/`](adr/):
 8. [Native messaging through a host binary and an authenticated local socket](adr/0008-native-messaging-bridge.md)
 9. [yt-dlp as a second engine; the manager routes by download kind](adr/0009-ytdlp-engine-and-multi-engine-manager.md)
 10. [Playlists as batches of media downloads; our own naming templates](adr/0010-playlists-and-naming-templates.md)
+11. [Media library processed by background workers; thumbnails served by id](adr/0011-media-library-processing.md)

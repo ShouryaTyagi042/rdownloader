@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT l.download_id AS \"id!\", l.added_at AS \"added_at!: DateTime<Utc>\"\n               FROM library_items l\n               JOIN downloads d ON d.id = l.download_id\n               WHERE l.status = 'pending' AND d.removed_at IS NULL\n               ORDER BY l.added_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_items",
+            "name": "download_id"
+          }
+        }
+      },
+      {
+        "name": "added_at!: DateTime<Utc>",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_items",
+            "name": "added_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "68fe93d4a505fbf182918f9f6468e2b9108addd8c45ed4ae23c50103c949b339"
+}

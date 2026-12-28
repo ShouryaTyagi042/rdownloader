@@ -5,6 +5,7 @@ use std::sync::Arc;
 use rdownloader_bridge::{Bridge, BridgeConfig};
 use rdownloader_core::engine::EngineKind;
 use rdownloader_core::engine_settings::{ENGINE_SETTINGS_KEY, EngineSettings};
+use rdownloader_core::library::LibraryService;
 use rdownloader_core::{CoreError, Database, DownloadManager, SettingsRepository};
 use rdownloader_engine_aria2::{Aria2Config, Aria2Engine};
 use rdownloader_engine_ytdlp::{YtDlpConfig, YtDlpEngine};
@@ -12,11 +13,14 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tokio::sync::mpsc;
 
 const DATABASE_FILE: &str = "rdownloader.db";
+const THUMBNAILS_DIR: &str = "thumbnails";
 
 /// Long-lived services shared by every command.
 pub struct AppState {
     pub db: Database,
     pub manager: DownloadManager,
+    /// Media library processing (metadata, thumbnails, categories).
+    pub library: LibraryService,
     /// Socket server for the browser extension's native messaging host.
     /// `None` if it couldn't start (the app still works without it).
     #[cfg(unix)]
@@ -91,6 +95,14 @@ impl AppState {
             (EngineKind::YtDlp, ytdlp_rx),
         ]);
 
+        let library = LibraryService::new(
+            db.clone(),
+            manager.clone(),
+            Arc::new(rdownloader_media::FfmpegProber::discover()),
+            data_dir.join(THUMBNAILS_DIR),
+        );
+        library.start();
+
         #[cfg(unix)]
         let bridge = match Bridge::start(
             BridgeConfig {
@@ -110,6 +122,7 @@ impl AppState {
         Ok(Self {
             db,
             manager,
+            library,
             #[cfg(unix)]
             bridge: tokio::sync::Mutex::new(bridge),
         })
@@ -122,6 +135,7 @@ impl AppState {
         if let Some(bridge) = self.bridge.lock().await.take() {
             bridge.shutdown().await;
         }
+        self.library.shutdown().await;
         self.manager.shutdown().await;
         self.db.close().await;
     }

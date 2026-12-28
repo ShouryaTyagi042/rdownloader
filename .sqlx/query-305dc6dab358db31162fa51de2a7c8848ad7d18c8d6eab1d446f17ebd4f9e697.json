@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO library_items (download_id, added_at, updated_at)\n             SELECT d.id, COALESCE(d.completed_at, d.updated_at), ?1 FROM downloads d\n             WHERE d.status = 'completed' AND d.removed_at IS NULL\n             ON CONFLICT (download_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "305dc6dab358db31162fa51de2a7c8848ad7d18c8d6eab1d446f17ebd4f9e697"
+}

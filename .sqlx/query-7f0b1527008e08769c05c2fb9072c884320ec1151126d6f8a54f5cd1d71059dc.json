@@ -1,0 +1,35 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COALESCE(l.category_override, l.category) AS \"category!: String\",\n                      COUNT(*) AS \"n!: i64\",\n                      SUM(EXISTS (SELECT 1 FROM library_items o JOIN downloads od ON od.id = o.download_id\n                          WHERE o.content_hash = l.content_hash AND o.download_id <> l.download_id\n                            AND od.removed_at IS NULL)) AS \"dups!: i64\"\n               FROM library_items l JOIN downloads d ON d.id = l.download_id\n               WHERE d.removed_at IS NULL\n                 AND (?1 IS NULL OR l.rowid IN (SELECT rowid FROM library_fts WHERE library_fts MATCH ?1))\n               GROUP BY 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "category!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "n!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "dups!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "7f0b1527008e08769c05c2fb9072c884320ec1151126d6f8a54f5cd1d71059dc"
+}

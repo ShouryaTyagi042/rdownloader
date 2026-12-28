@@ -14,6 +14,7 @@ rdownloader-engine-aria2 = { path = "crates/rdownloader-engine-aria2" }
 rdownloader-protocol = { path = "crates/rdownloader-protocol" }
 rdownloader-bridge = { path = "crates/rdownloader-bridge" }
 rdownloader-engine-ytdlp = { path = "crates/rdownloader-engine-ytdlp" }
+rdownloader-media = { path = "crates/rdownloader-media" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -31,6 +32,7 @@ getrandom = "0.4"
 chrono = { version = "0.4", features = ["serde"] }
 ts-rs = { version = "12", features = ["serde-json-impl", "chrono-impl", "uuid-impl"] }
 tempfile = "3"
+blake3 = { version = "1", default-features = false, features = ["std"] }
 
 tauri = { version = "2", features = [] }
 tauri-build = { version = "2", features = [] }

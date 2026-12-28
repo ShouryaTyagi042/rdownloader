@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE library_items SET category_override = ?2, updated_at = ?3 WHERE download_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "fddf2e92a5f2fd5ccf1229b513957f72ea524e04489519628c78fadfe961253e"
+}
