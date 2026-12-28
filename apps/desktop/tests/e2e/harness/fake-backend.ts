@@ -8,6 +8,9 @@
  */
 import type {
   AddDownloadRequest,
+  AutomationSettings,
+  BandwidthSchedule,
+  DownloadRule,
   DownloadTask,
   EngineHealth,
   EngineSettings,
@@ -153,6 +156,39 @@ function listLibrary(q: LibraryQuery) {
   return { items, total: items.length, counts, recent, pending: 0, toolsAvailable: true };
 }
 
+let automationSettings: AutomationSettings = {
+  preventDuplicates: true,
+  autoRetry: true,
+  maxRetries: 5,
+  retryBaseSecs: 30,
+  retryMaxSecs: 1800,
+  pauseWhenOffline: true,
+  lowDiskMib: 1024,
+  prioritizeSingleDownloads: true,
+};
+let rules: DownloadRule[] = [];
+let schedules: BandwidthSchedule[] = [];
+let ruleSeq = 0;
+
+/** Simplified mirror of the backend's rule evaluation (folder + name only). */
+function applyRules(request: AddDownloadRequest): { dir?: string; ruleName?: string } {
+  const url = new URL(request.url);
+  const ext = (request.filename ?? url.pathname.split("/").pop() ?? "")
+    .split(".")
+    .pop()
+    ?.toLowerCase();
+  for (const rule of rules) {
+    if (!rule.enabled || !rule.actions.folder) continue;
+    const c = rule.conditions;
+    const site =
+      c.domains.length === 0 ||
+      c.domains.some((d) => url.hostname === d || url.hostname.endsWith(`.${d}`));
+    const type = c.extensions.length === 0 || (ext !== undefined && c.extensions.includes(ext));
+    if (site && type) return { dir: rule.actions.folder, ruleName: rule.name };
+  }
+  return {};
+}
+
 const PLAYLIST_TITLES = ["Sintel", "Tears of Steel", "Cosmos Laundromat"];
 
 function playlistFor(url: string): PlaylistView {
@@ -271,6 +307,21 @@ function add(request: AddDownloadRequest): DownloadTask {
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     fail("VALIDATION", "only http and https URLs are supported");
   }
+  if (automationSettings.preventDuplicates && !request.allowDuplicate) {
+    const existing = [...tasks.values()].find(
+      (t) => t.url === request.url && t.status !== "cancelled",
+    );
+    if (existing) {
+      const message = "This link is already in your downloads.";
+      // eslint-disable-next-line @typescript-eslint/only-throw-error
+      throw {
+        code: "DUPLICATE",
+        message,
+        duplicate: { reason: "inProgress", existingId: existing.id, path: null, message },
+      };
+    }
+  }
+  const ruled = request.destinationDir ? {} : applyRules(request);
   seq += 1;
   const priorities = [...tasks.values()].map((t) => t.priority);
   const priority = request.queuePosition === "front" ? Math.max(0, ...priorities) + 1 : 0;
@@ -278,7 +329,8 @@ function add(request: AddDownloadRequest): DownloadTask {
     id: `00000000-0000-4000-8000-${String(seq).padStart(12, "0")}`,
     url: request.url,
     filename: request.filename ?? url.pathname.split("/").pop() ?? null,
-    destinationDir: request.destinationDir ?? "/Users/e2e/Downloads",
+    destinationDir: request.destinationDir ?? ruled.dir ?? "/Users/e2e/Downloads",
+    ...(ruled.ruleName ? { ruleName: ruled.ruleName } : {}),
     filePath: null,
     totalBytes: null,
     downloadedBytes: 0,
@@ -472,6 +524,63 @@ function handle(cmd: string, args: Args): unknown {
     case "update_library_settings":
       librarySettings = args.settings as LibrarySettings;
       return librarySettings;
+    case "get_automation_settings":
+      return automationSettings;
+    case "update_automation_settings":
+      automationSettings = args.settings as AutomationSettings;
+      return automationSettings;
+    case "automation_status":
+      return {
+        online: true,
+        lowDisk: [],
+        scheduleLimitBps: null,
+        activeSchedule: null,
+        recoveredAfterCrash: false,
+        recoveredDownloads: 0,
+        scheduled: 0,
+        retrying: 0,
+        checkedAt: null,
+      };
+    case "list_rules":
+      return rules;
+    case "save_rule": {
+      const rule = args.rule as DownloadRule;
+      if (
+        !rule.actions.folder &&
+        !rule.actions.skipIfExists &&
+        rule.actions.speedLimitBps === undefined &&
+        !rule.actions.priority
+      ) {
+        fail("VALIDATION", `rule “${rule.name}” doesn't do anything`);
+      }
+      ruleSeq += 1;
+      const saved = { ...rule, id: rule.id || `rule-${String(ruleSeq)}` };
+      rules = rules.some((x) => x.id === saved.id)
+        ? rules.map((x) => (x.id === saved.id ? saved : x))
+        : [...rules, saved];
+      return saved;
+    }
+    case "delete_rule":
+      rules = rules.filter((x) => x.id !== args.id);
+      return null;
+    case "reorder_rules": {
+      const ids = args.ids as string[];
+      rules = ids
+        .map((id) => rules.find((x) => x.id === id))
+        .filter((x): x is DownloadRule => x !== undefined);
+      return rules;
+    }
+    case "list_schedules":
+      return schedules;
+    case "save_schedule": {
+      const schedule = args.schedule as BandwidthSchedule;
+      const saved = { ...schedule, id: schedule.id || `schedule-${String(schedules.length + 1)}` };
+      schedules = [...schedules.filter((x) => x.id !== saved.id), saved];
+      return saved;
+    }
+    case "delete_schedule":
+      schedules = schedules.filter((x) => x.id !== args.id);
+      return null;
     case "plugin:dialog|open":
       return "/Users/e2e/Picked Folder";
     default:

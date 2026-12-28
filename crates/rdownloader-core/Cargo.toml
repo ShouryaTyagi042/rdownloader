@@ -19,6 +19,8 @@ url.workspace = true
 async-trait.workspace = true
 tokio = { workspace = true }
 blake3.workspace = true
+fs4.workspace = true
+if-addrs.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

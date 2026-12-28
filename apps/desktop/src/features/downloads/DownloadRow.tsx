@@ -134,6 +134,15 @@ export function DownloadRow({ task, onAction }: DownloadRowProps) {
         {task.status === "failed" ? (
           <p className="selectable text-xs text-destructive">{task.error.message}</p>
         ) : null}
+        {task.status === "failed" && task.retry ? (
+          <p className="text-xs text-muted-foreground">
+            Retrying automatically at {formatClock(task.retry.at)} (attempt {task.retry.attempt} of{" "}
+            {task.retry.maxAttempts}).
+          </p>
+        ) : null}
+        {task.ruleName ? (
+          <p className="text-xs text-muted-foreground">Rule: {task.ruleName}</p>
+        ) : null}
         {task.status === "paused" && task.note ? (
           <p className="text-xs text-muted-foreground">{task.note}</p>
         ) : null}
@@ -218,4 +227,13 @@ function StatusIcon({ task }: { task: DownloadTask }) {
     case "processing":
       return <Loader2 aria-hidden className={cn(base, "animate-spin text-primary")} />;
   }
+}
+
+/** "14:05", or "Tue 14:05" when it isn't today. */
+function formatClock(iso: string): string {
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString()
+    ? time
+    : `${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
 }

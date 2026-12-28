@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO bandwidth_schedules (id, name, enabled, days, start_minute, end_minute, limit_bps, created_at, updated_at)\n             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)\n             ON CONFLICT (id) DO UPDATE SET name = ?2, enabled = ?3, days = ?4, start_minute = ?5,\n               end_minute = ?6, limit_bps = ?7, updated_at = ?8",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "362d837760bb02385c32c6030429b8726fa749337a0c8630294cd17374edb4d0"
+}

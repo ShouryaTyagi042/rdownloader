@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!\" FROM downloads WHERE status = 'paused' AND removed_at IS NULL\n               AND hold_reason = 'schedule' AND scheduled_at <= ?1 ORDER BY scheduled_at",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "331a11efc958c42d2087d2f18fa305f4e62a1f2b51412776f2f7f332c8573f02"
+}

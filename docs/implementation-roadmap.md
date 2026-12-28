@@ -13,8 +13,8 @@ verification.
 | 4     | Media extraction (yt-dlp)           | format/quality/subtitle selection, FFmpeg merging                                     | ✅ done 2026-12-28 |
 | 5     | Playlists and batch                 | playlist selection, skip duplicates, playlist progress                                | ✅ done 2026-12-28 |
 | 6     | Media library and processing        | ffprobe metadata, thumbnails, categories, search                                      | ✅ done 2026-12-28 |
-| 7     | Smart download management           | rules, scheduling, backoff, disk-space and network handling                           | next               |
-| 8     | Production hardening and release    | security audit, packaging, signing, Windows                                           |                    |
+| 7     | Smart download management           | rules, scheduling, backoff, disk-space and network handling                           | ✅ done 2026-12-28 |
+| 8     | Production hardening and release    | security audit, packaging, signing, Windows                                           | next               |
 
 ## Phase 1 (done)
 
@@ -65,7 +65,12 @@ See [`implementation-status.md`](implementation-status.md) and
 - A Library screen: grid and list views, categories (video, audio, other), search, sort and filters.
 - Open, reveal, and remove from library (optionally delete the file), with missing-file detection.
 
-## Phase 7 scope (next): smart download management
+## Phase 7 (done)
+
+See [`implementation-status.md`](implementation-status.md) and
+[ADR 0012](adr/0012-smart-download-management.md). The original scope, kept for reference:
+
+### Phase 7 scope: smart download management
 
 - A rule engine: match on domain, file type or MIME, size and time window, then set the folder, set the bandwidth or skip if the file exists. Rules can be switched on and off and ordered, and are tested against a table of cases.
 - Scheduling: start and pause windows, and a quiet-hours speed limit.
@@ -73,3 +78,19 @@ See [`implementation-status.md`](implementation-status.md) and
 - A low-disk-space check before each start and periodically while downloading.
 - Network change detection: pause when offline, resume when back online.
 - Crash-recovery hardening.
+
+## Phase 8 scope (next): production hardening and release
+
+- Audits:
+  - process management (aria2, yt-dlp, ffmpeg spawning, timeouts, cleanup);
+  - the native messaging host and bridge;
+  - validation of every incoming URL and path, including canonicalising destinations against allowed roots;
+  - command injection;
+  - RPC authentication.
+- Handle process crashes and incomplete files.
+- Structured logs with rotation, plus a diagnostics export (versions and logs, no secrets).
+- Resource cleanup.
+- Tests: concurrent downloads, large files, interrupted downloads, restarts, and extension disconnect/reconnect.
+- Verify Apple Silicon. Windows: named pipe, registry paths and a build.
+- Packaging: bundled sidecars per target, licensing review, macOS signing and notarisation.
+- `docs/dependencies.md` with per-platform install instructions for aria2, yt-dlp and FFmpeg.

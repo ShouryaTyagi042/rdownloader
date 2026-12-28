@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!\", name, enabled AS \"enabled!: bool\", conditions, actions\n               FROM download_rules ORDER BY position, created_at",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_rules",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_rules",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "enabled!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "download_rules",
+            "name": "enabled"
+          }
+        }
+      },
+      {
+        "name": "conditions",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_rules",
+            "name": "conditions"
+          }
+        }
+      },
+      {
+        "name": "actions",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_rules",
+            "name": "actions"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "ae9b5bf821b4e8fd8e634b095f5b1bf7b8d5c650a9a44d52c1bf1d8cdae0dd0f"
+}

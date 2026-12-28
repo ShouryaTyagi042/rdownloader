@@ -9,7 +9,12 @@ import {
   type ExtractionErrorKind,
   type IpcError,
   type IpcErrorCode,
+  type AutomationSettings,
+  type AutomationStatus,
+  type BandwidthSchedule,
   type Category,
+  type DownloadRule,
+  type DuplicateInfo,
   type LibraryItem,
   type LibraryPage,
   type LibraryQuery,
@@ -34,22 +39,26 @@ import { invoke } from "@tauri-apps/api/core";
 export class CommandError extends Error implements IpcError {
   readonly code: IpcErrorCode;
   readonly reason?: ExtractionErrorKind;
+  readonly duplicate?: DuplicateInfo;
 
   constructor(error: IpcError) {
     super(error.message);
     this.name = "CommandError";
     this.code = error.code;
     if (error.reason) this.reason = error.reason;
+    if (error.duplicate) this.duplicate = error.duplicate;
   }
 }
 
 /** Normalises anything a command can reject with into the backend error shape. */
 export function toIpcError(error: unknown): IpcError {
   if (isIpcError(error)) {
-    const reason = (error as { reason?: unknown }).reason;
-    return typeof reason === "string"
-      ? { code: error.code, message: error.message, reason: reason as ExtractionErrorKind }
-      : { code: error.code, message: error.message };
+    const { reason, duplicate } = error as { reason?: unknown; duplicate?: unknown };
+    const out: IpcError = { code: error.code, message: error.message };
+    if (typeof reason === "string") out.reason = reason as ExtractionErrorKind;
+    if (typeof duplicate === "object" && duplicate !== null)
+      out.duplicate = duplicate as DuplicateInfo;
+    return out;
   }
   const message = error instanceof Error ? error.message : String(error);
   return { code: "INTERNAL", message };
@@ -193,4 +202,48 @@ export function getLibrarySettings(): Promise<LibrarySettings> {
 
 export function updateLibrarySettings(settings: LibrarySettings): Promise<LibrarySettings> {
   return call<LibrarySettings>("update_library_settings", { settings });
+}
+
+export function getAutomationSettings(): Promise<AutomationSettings> {
+  return call<AutomationSettings>("get_automation_settings");
+}
+
+export function updateAutomationSettings(
+  settings: AutomationSettings,
+): Promise<AutomationSettings> {
+  return call<AutomationSettings>("update_automation_settings", { settings });
+}
+
+export function getAutomationStatus(): Promise<AutomationStatus> {
+  return call<AutomationStatus>("automation_status");
+}
+
+export function listRules(): Promise<DownloadRule[]> {
+  return call<DownloadRule[]>("list_rules");
+}
+
+/** Creates the rule when `id` is empty, otherwise updates it. */
+export function saveRule(rule: DownloadRule): Promise<DownloadRule> {
+  return call<DownloadRule>("save_rule", { rule });
+}
+
+export function deleteRule(id: string): Promise<void> {
+  return call<undefined>("delete_rule", { id });
+}
+
+export function reorderRules(ids: string[]): Promise<DownloadRule[]> {
+  return call<DownloadRule[]>("reorder_rules", { ids });
+}
+
+export function listSchedules(): Promise<BandwidthSchedule[]> {
+  return call<BandwidthSchedule[]>("list_schedules");
+}
+
+/** Creates the schedule when `id` is empty, otherwise updates it. */
+export function saveSchedule(schedule: BandwidthSchedule): Promise<BandwidthSchedule> {
+  return call<BandwidthSchedule>("save_schedule", { schedule });
+}
+
+export function deleteSchedule(id: string): Promise<void> {
+  return call<undefined>("delete_schedule", { id });
 }

@@ -21,6 +21,8 @@ pub struct AppState {
     pub manager: DownloadManager,
     /// Media library processing (metadata, thumbnails, categories).
     pub library: LibraryService,
+    /// Removed on a clean exit; finding it at startup means a crash.
+    pub session: std::sync::Mutex<Option<rdownloader_core::session::SessionMarker>>,
     /// Socket server for the browser extension's native messaging host.
     /// `None` if it couldn't start (the app still works without it).
     #[cfg(unix)]
@@ -51,6 +53,14 @@ impl AppState {
             .app_data_dir()
             .map_err(StartupError::AppDataDir)?;
         create_dir(&data_dir)?;
+        let (session, unclean) = rdownloader_core::session::SessionMarker::begin(&data_dir)
+            .map_err(|source| StartupError::CreateDir {
+                path: data_dir.clone(),
+                source,
+            })?;
+        if unclean {
+            tracing::warn!("the previous session didn't shut down cleanly; recovering downloads");
+        }
         let db = Database::open(&data_dir.join(DATABASE_FILE)).await?;
 
         let os_download_dir = app
@@ -90,6 +100,9 @@ impl AppState {
             os_download_dir,
         );
         manager.set_extractor(ytdlp);
+        if unclean {
+            manager.note_unclean_shutdown();
+        }
         manager.start_with(vec![
             (EngineKind::Aria2, engine_rx),
             (EngineKind::YtDlp, ytdlp_rx),
@@ -123,6 +136,7 @@ impl AppState {
             db,
             manager,
             library,
+            session: std::sync::Mutex::new(Some(session)),
             #[cfg(unix)]
             bridge: tokio::sync::Mutex::new(bridge),
         })
@@ -138,6 +152,14 @@ impl AppState {
         self.library.shutdown().await;
         self.manager.shutdown().await;
         self.db.close().await;
+        let marker = self
+            .session
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(marker) = marker {
+            marker.end();
+        }
     }
 }
 

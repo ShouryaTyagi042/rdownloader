@@ -1,8 +1,45 @@
 # Implementation status
 
-**Current phase:** Phase 6 complete. Phase 7 (smart download management) is next.
+**Current phase:** Phase 7 complete. Phase 8 (production hardening and release) is next.
 **Last successful verification:** 2026-12-28 on macOS (Apple Silicon), Rust 1.101.0, Node 22.16.0,
 pnpm 10.34.10, aria2 1.37.0, FFmpeg/ffprobe 7.1.1, Playwright 1.66 (WebKit).
+
+## Phase 7: Smart download management ✅
+
+### Completed
+
+| Requirement                      | Where                                                                                                  | Verified by                                       |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------- |
+| Smart filename generation        | `automation::filename`: decoded, sanitised names from links; server name when generic; never overwrite | unit tests; manager tests                         |
+| Automatic file categorization    | category of each new download (extension / media kind + hints) drives rules                            | rule tests; manager rule test                     |
+| Duplicate prevention             | `DUPLICATE` for links in progress or already downloaded; "Download anyway"; skip-if-exists rule        | manager tests; IPC test; Vitest; Playwright       |
+| Download scheduling              | `scheduledAt` → held until due ("Start later")                                                         | manager test; Vitest                              |
+| Retry with exponential backoff   | transient errors only; base × 2^(n−1), capped, ±20% jitter; persisted plan; manual retry resets        | backoff/policy tests; manager test; Vitest (row)  |
+| Automatic queue prioritization   | single downloads before queued playlist items; rule priority high/low                                  | manager tests                                     |
+| Low disk space warnings          | hold below threshold (default 1 GiB), release at +10%; warning banner                                  | manager test; Vitest (banner)                     |
+| Network interruption handling    | offline → hold active downloads; back online → resume only automation's holds                          | manager test; Vitest (banner)                     |
+| Automatic recovery after crashes | `session.lock` marker + existing recovery; notice with resumed count; panic logging                    | marker test; manager test; **real app (kill -9)** |
+| Configurable download rules      | sites, file types, categories → folder, skip existing, speed limit, priority; presets; reorder         | rule tests; manager test; IPC; Vitest; Playwright |
+| Bandwidth during specified hours | bandwidth schedules (days, overnight windows), tightest wins, combined with the user limit             | schedule tests; manager test; Vitest; Playwright  |
+| Rules toggle independently       | per-rule and per-schedule switches                                                                     | rule tests; manager test; Vitest; Playwright      |
+
+### Verification (2026-12-28)
+
+| Check                                                                      | Result                                                                                                                                                                                                                                                    |
+| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Format, typecheck, lint (ESLint 0 warnings, clippy pedantic `-D warnings`) | ✅                                                                                                                                                                                                                                                        |
+| Rust tests                                                                 | ✅ 308: core 200 (32 new automation tests), media 3 + **real ffmpeg 3**, yt-dlp 14 + **real 9**, aria2 21 + **real 11 + end-to-end 4**, bridge 12, host 7, protocol 12, IPC 12                                                                            |
+| TS tests                                                                   | ✅ 237 (desktop 139, extension 49, shared 49)                                                                                                                                                                                                             |
+| Playwright                                                                 | ✅ desktop 13 (WebKit, including rules, duplicate prompt, schedules and automation settings); extension 6 (Chromium, real host)                                                                                                                           |
+| Real app                                                                   | ✅ debug bundle on the existing database: migration 0007 applied; the automation loop ran without errors. **Crash test:** force-killed (SIGKILL) and relaunched; the app reported the unclean shutdown and ran recovery. A clean quit removed the marker. |
+
+### Phase 7 known limitations
+
+1. **Offline detection is local** (network interfaces only, nothing sent to a test server). A Wi-Fi network without internet shows up as transient errors, which automatic retries handle.
+2. **Rules apply when a download is added.** Editing a rule doesn't move existing downloads. Size-based conditions were left out because sizes are rarely known in advance.
+3. **Bandwidth schedules cap the global speed.** A media (yt-dlp) download picks up a new limit when it next starts (yt-dlp has no live global limit; see Phase 4).
+4. **The extension shows duplicate errors as messages.** "Download anyway" is in the app only.
+5. **Notices in the real window weren't checked visually** (no Accessibility permission for automated navigation). The behaviour is covered by Vitest and Playwright.
 
 ## Phase 6: Media library and processing ✅
 
@@ -247,7 +284,7 @@ offline mode, ts-rs shared types, lint/format/test tooling, ADRs 0001–0004.
 
 ## Pending
 
-Phases 7–8: see [`implementation-roadmap.md`](implementation-roadmap.md).
+Phase 8: see [`implementation-roadmap.md`](implementation-roadmap.md).
 
 ## Known issues and limitations
 

@@ -23,6 +23,7 @@ enum Call {
     Cancel(String),
     Forget(String),
     Reposition(String, QueuePosition),
+    ApplyLimit(u64),
 }
 
 #[derive(Default)]
@@ -128,7 +129,8 @@ impl DownloadEngine for RecordingEngine {
     async fn global_stats(&self) -> Result<GlobalStats, EngineError> {
         Ok(GlobalStats::default())
     }
-    async fn apply_settings(&self, _: &EngineSettings) -> Result<(), EngineError> {
+    async fn apply_settings(&self, s: &EngineSettings) -> Result<(), EngineError> {
+        self.record(Call::ApplyLimit(s.max_overall_download_limit_bps));
         Ok(())
     }
     fn health(&self) -> EngineHealth {
@@ -321,7 +323,9 @@ async fn pause_and_resume_go_through_the_engine() {
         paused.state,
         DownloadState::Paused {
             by_user: true,
-            note: None
+            note: None,
+            hold: None,
+            scheduled_at: None,
         }
     );
 
@@ -450,7 +454,7 @@ async fn failure_then_retry_reuses_the_engine_ref() {
     h.event(task.id, EngineTaskEvent::Failed).await;
 
     let state = h.manager.get(task.id).await.unwrap().state;
-    assert!(matches!(state, DownloadState::Failed { ref error } if error.code == "aria2:3"));
+    assert!(matches!(state, DownloadState::Failed { ref error, .. } if error.code == "aria2:3"));
 
     let retried = h.manager.retry(task.id).await.unwrap();
     assert_eq!(retried.state, DownloadState::Queued);
@@ -469,7 +473,7 @@ async fn engine_rejection_marks_the_download_failed() {
     *h.engine.next_add_error.lock().unwrap() = Some(EngineError::Rejected("bad option".into()));
     let task = h.manager.add(req("https://example.com/a")).await.unwrap();
     assert!(
-        matches!(task.state, DownloadState::Failed { ref error } if error.code == "engine-rejected")
+        matches!(task.state, DownloadState::Failed { ref error, .. } if error.code == "engine-rejected")
     );
 }
 
@@ -552,7 +556,9 @@ async fn recovery_pauses_downloads_whose_credentials_were_lost() {
         state,
         DownloadState::Paused {
             by_user: false,
-            note: Some(MISSING_HEADERS_NOTE.into())
+            note: Some(MISSING_HEADERS_NOTE.into()),
+            hold: None,
+            scheduled_at: None,
         }
     );
 }
@@ -834,7 +840,9 @@ async fn startup_can_hold_downloads_paused_but_engine_restarts_still_resume() {
         manager.get(task.id).await.unwrap().state,
         DownloadState::Paused {
             by_user: false,
-            note: Some(HELD_AT_STARTUP_NOTE.into())
+            note: Some(HELD_AT_STARTUP_NOTE.into()),
+            hold: None,
+            scheduled_at: None,
         }
     );
     assert!(engine.adds()[0].start_paused);
@@ -1382,3 +1390,6 @@ async fn importing_a_just_fetched_playlist_reuses_the_extraction() {
 
 #[path = "library_tests.rs"]
 mod library_tests;
+
+#[path = "automation_tests.rs"]
+mod automation_tests;

@@ -5,6 +5,7 @@
 //! async lock so a user action and an engine notification for the same
 //! download can't interleave.
 
+mod automation;
 mod engine_events;
 mod files;
 mod playlists;
@@ -57,7 +58,11 @@ pub enum ManagerEvent {
     Engine(EngineHealth),
     /// A download was removed from the list.
     Removed(DownloadId),
+    /// Automation status changed (network, disk, schedules, recovery).
+    Automation(Box<crate::automation::AutomationStatus>),
 }
+
+pub use automation::effective_limit;
 
 #[derive(Clone)]
 pub struct DownloadManager {
@@ -71,6 +76,9 @@ struct Inner {
     repo: DownloadRepository,
     playlists: crate::playlist_repo::PlaylistRepository,
     settings: SettingsRepository,
+    rules: crate::automation::repo::RulesRepository,
+    system: Mutex<Arc<dyn crate::automation::SystemProbe>>,
+    automation: Mutex<automation::AutomationState>,
     /// Download engines; the first handles plain files, others by kind.
     engines: Vec<Arc<dyn DownloadEngine>>,
     /// Reads media pages (yt-dlp). Optional: the app works without it.
@@ -119,6 +127,9 @@ impl DownloadManager {
             inner: Arc::new(Inner {
                 repo: DownloadRepository::new(db.clone()),
                 playlists: crate::playlist_repo::PlaylistRepository::new(db.clone()),
+                rules: crate::automation::repo::RulesRepository::new(db.clone()),
+                system: Mutex::new(Arc::new(crate::automation::OsSystemProbe)),
+                automation: Mutex::new(automation::AutomationState::new()),
                 settings: SettingsRepository::new(db),
                 engines,
                 extractor: std::sync::OnceLock::new(),
@@ -147,6 +158,7 @@ impl DownloadManager {
             .map(|(kind, rx)| tokio::spawn(self.clone().run_event_loop(kind, rx)))
             .collect();
         handles.push(tokio::spawn(self.clone().run_progress_loop()));
+        handles.push(tokio::spawn(self.clone().run_automation_loop()));
         lock(&self.inner.background).extend(handles);
     }
 
@@ -236,6 +248,8 @@ impl DownloadManager {
     pub async fn add(&self, request: AddDownloadRequest) -> Result<DownloadTask> {
         let _guard = self.inner.ops.lock().await;
         let default_dir = self.default_download_dir().await?;
+        let plan = self.plan_add(&request, &default_dir).await?;
+        let request = plan.request;
         let valid = validate_request(&request, &default_dir)?;
 
         let id = DownloadId::new();
@@ -271,6 +285,9 @@ impl DownloadManager {
                 engine: engine_kind,
                 engine_ref: engine_ref.clone(),
                 initial_status,
+                hold: plan.hold,
+                scheduled_at: plan.scheduled_at,
+                rule_name: plan.rule_name,
             })
             .await?;
         if !valid.sensitive_headers.is_empty() {
@@ -317,7 +334,8 @@ impl DownloadManager {
     async fn pause_locked(&self, id: DownloadId) -> Result<()> {
         let record = self.inner.repo.get(id).await?;
         match record.status {
-            TaskStatus::Paused => return Ok(()),
+            // A download automation is holding becomes the user's pause.
+            TaskStatus::Paused => return self.inner.repo.take_over_hold(id).await,
             TaskStatus::Queued | TaskStatus::Extracting | TaskStatus::Downloading => {}
             from => return Err(invalid(from, TaskStatus::Paused)),
         }
@@ -344,6 +362,11 @@ impl DownloadManager {
 
     /// Resumes one paused download. Caller holds `ops`.
     async fn resume_locked(&self, id: DownloadId) -> Result<()> {
+        self.resume_with(id, "resumed by user").await
+    }
+
+    /// Resumes a paused download, recording `detail`. Caller holds `ops`.
+    async fn resume_with(&self, id: DownloadId, detail: &str) -> Result<()> {
         let record = self.inner.repo.get(id).await?;
         if record.status != TaskStatus::Paused {
             return Err(invalid(record.status, TaskStatus::Queued));
@@ -358,7 +381,7 @@ impl DownloadManager {
             Err(e) => return Err(e.into()),
         };
         let ctx = Transition {
-            detail: Some("resumed by user".into()),
+            detail: Some(detail.into()),
             ..Transition::default()
         };
         self.inner
@@ -407,6 +430,8 @@ impl DownloadManager {
         if record.status != TaskStatus::Failed {
             return Err(invalid(record.status, TaskStatus::Queued));
         }
+        // A manual retry starts the automatic-retry budget over.
+        self.inner.repo.reset_retries(id).await?;
         let ctx = Transition {
             detail: Some("retry".into()),
             ..Transition::default()
@@ -437,8 +462,16 @@ impl DownloadManager {
             .settings
             .set(ENGINE_SETTINGS_KEY, &settings)
             .await?;
+        // An active bandwidth schedule still caps the global limit.
+        let applied = EngineSettings {
+            max_overall_download_limit_bps: effective_limit(
+                settings.max_overall_download_limit_bps,
+                self.scheduled_limit(),
+            ),
+            ..settings.clone()
+        };
         for engine in &self.inner.engines {
-            match engine.apply_settings(&settings).await {
+            match engine.apply_settings(&applied).await {
                 Ok(()) | Err(EngineError::Unavailable(_)) => {}
                 Err(e) => return Err(e.into()),
             }

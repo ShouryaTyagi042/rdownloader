@@ -6,4 +6,5 @@ export const EVENTS = {
   removed: "downloads://removed",
   capture: "capture://request",
   library: "library://changed",
+  automation: "automation://status",
 } as const;

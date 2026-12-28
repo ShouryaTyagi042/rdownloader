@@ -128,7 +128,11 @@ impl DownloadManager {
                     error: Some(error),
                     ..Transition::default()
                 };
-                self.move_to(id, TaskStatus::Failed, ctx).await?
+                let failed = self.move_to(id, TaskStatus::Failed, ctx).await?;
+                if failed {
+                    self.plan_retry_after_failure(id).await?;
+                }
+                failed
             }
             _ => false,
         };

@@ -95,10 +95,22 @@ resubmitted"). Indexed on `(download_id, at)`. Written in the same transaction a
 - `media_metadata.content_hash` and its index are dropped. Hashes live on the library row.
 - Organising settings are stored as JSON under the `library.settings` key in `settings`.
 
+### Migration 0007: smart download management
+
+- `downloads` gains:
+  - `hold_reason` (`schedule` / `offline` / `lowDisk`): a pause made by automation, released only by automation;
+  - `scheduled_at`;
+  - `retry_count`, `retry_max` and `next_retry_at` (planned automatic retry);
+  - `rule_name`.
+  - Partial indexes on `hold_reason` and `next_retry_at`.
+- `download_rules`: `id`, `name`, `enabled`, `position` (evaluation order), `conditions` (JSON: domains, extensions, categories), `actions` (JSON: folder, skipIfExists, speedLimitBps, priority).
+- `bandwidth_schedules`: `id`, `name`, `enabled`, `days` (JSON, 0 = Monday), `start_minute`, `end_minute` (local time; end < start = overnight), `limit_bps`.
+- Automation settings are stored as JSON under `automation.settings` in `settings`.
+
 ## Planned tables
 
 | Table            | Phase | Purpose                                                                                      |
 | ---------------- | ----- | -------------------------------------------------------------------------------------------- |
 | `media_metadata` | 4/6   | ffprobe / yt-dlp metadata: title, duration, dimensions, codecs, thumbnail path, content hash |
 
-Phase 7 adds rule and schedule tables.
+Phase 8 may add a diagnostics/log index; no further tables are planned.

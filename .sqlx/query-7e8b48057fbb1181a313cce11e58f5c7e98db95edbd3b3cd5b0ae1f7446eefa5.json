@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM bandwidth_schedules WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "7e8b48057fbb1181a313cce11e58f5c7e98db95edbd3b3cd5b0ae1f7446eefa5"
+}

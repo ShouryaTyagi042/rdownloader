@@ -3,6 +3,9 @@
 //! Commands are generic over the Tauri runtime so tests can drive them
 //! through Tauri's mock runtime with real IPC requests.
 
+use rdownloader_core::automation::{
+    AutomationSettings, AutomationStatus, BandwidthSchedule, DownloadRule,
+};
 use rdownloader_core::download::{
     AddDownloadRequest, DownloadId, DownloadTask, GlobalStats, QueuePosition,
 };
@@ -200,6 +203,74 @@ pub async fn update_library_settings(
     Ok(state.library.update_settings(settings).await?)
 }
 
+#[tauri::command]
+pub async fn get_automation_settings(
+    state: State<'_, AppState>,
+) -> CommandResult<AutomationSettings> {
+    Ok(state.manager.automation_settings().await?)
+}
+
+#[tauri::command]
+pub async fn update_automation_settings(
+    state: State<'_, AppState>,
+    settings: AutomationSettings,
+) -> CommandResult<AutomationSettings> {
+    Ok(state.manager.update_automation_settings(settings).await?)
+}
+
+/// Network, disk, schedule and recovery status.
+#[tauri::command]
+pub async fn automation_status(state: State<'_, AppState>) -> CommandResult<AutomationStatus> {
+    Ok(state.manager.automation_status().await?)
+}
+
+/// Download rules in evaluation order.
+#[tauri::command]
+pub async fn list_rules(state: State<'_, AppState>) -> CommandResult<Vec<DownloadRule>> {
+    Ok(state.manager.rules().await?)
+}
+
+/// Creates (empty id) or updates a rule.
+#[tauri::command]
+pub async fn save_rule(
+    state: State<'_, AppState>,
+    rule: DownloadRule,
+) -> CommandResult<DownloadRule> {
+    Ok(state.manager.save_rule(rule).await?)
+}
+
+#[tauri::command]
+pub async fn delete_rule(state: State<'_, AppState>, id: String) -> CommandResult<()> {
+    Ok(state.manager.delete_rule(&id).await?)
+}
+
+#[tauri::command]
+pub async fn reorder_rules(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> CommandResult<Vec<DownloadRule>> {
+    Ok(state.manager.reorder_rules(ids).await?)
+}
+
+#[tauri::command]
+pub async fn list_schedules(state: State<'_, AppState>) -> CommandResult<Vec<BandwidthSchedule>> {
+    Ok(state.manager.schedules().await?)
+}
+
+/// Creates (empty id) or updates a bandwidth schedule.
+#[tauri::command]
+pub async fn save_schedule(
+    state: State<'_, AppState>,
+    schedule: BandwidthSchedule,
+) -> CommandResult<BandwidthSchedule> {
+    Ok(state.manager.save_schedule(schedule).await?)
+}
+
+#[tauri::command]
+pub async fn delete_schedule(state: State<'_, AppState>, id: String) -> CommandResult<()> {
+    Ok(state.manager.delete_schedule(&id).await?)
+}
+
 /// Reads formats, subtitles and playlist entries for a media page.
 #[tauri::command]
 pub async fn extract_media(
@@ -326,6 +397,7 @@ mod tests {
                 db,
                 manager,
                 library,
+                session: std::sync::Mutex::new(None),
                 bridge: tokio::sync::Mutex::new(None),
             })
             .invoke_handler(tauri::generate_handler![
@@ -353,6 +425,16 @@ mod tests {
                 rescan_library,
                 get_library_settings,
                 update_library_settings,
+                get_automation_settings,
+                update_automation_settings,
+                automation_status,
+                list_rules,
+                save_rule,
+                delete_rule,
+                reorder_rules,
+                list_schedules,
+                save_schedule,
+                delete_schedule,
             ])
             .build(mock_context(noop_assets()))
             .unwrap();
@@ -591,6 +673,67 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(bad["code"], "VALIDATION");
+    }
+
+    #[test]
+    fn automation_commands_over_ipc() {
+        let f = fixture();
+        let settings = invoke(&f.webview, "get_automation_settings", json!({})).unwrap();
+        assert_eq!(settings["preventDuplicates"], true);
+        assert_eq!(settings["maxRetries"], 5);
+        let status = invoke(&f.webview, "automation_status", json!({})).unwrap();
+        assert_eq!(status["online"], true);
+
+        let rule = invoke(
+            &f.webview,
+            "save_rule",
+            json!({ "rule": { "id": "", "name": "PDFs", "enabled": true,
+                "conditions": { "extensions": ["pdf"] },
+                "actions": { "folder": "/Users/me/Documents", "skipIfExists": false } } }),
+        )
+        .unwrap();
+        let id = rule["id"].as_str().unwrap().to_owned();
+        assert_ne!(id, "");
+        assert_eq!(
+            invoke(&f.webview, "list_rules", json!({})).unwrap()[0]["name"],
+            "PDFs"
+        );
+        let bad = invoke(
+            &f.webview,
+            "save_rule",
+            json!({ "rule": { "id": "", "name": "Nothing", "enabled": true, "conditions": {}, "actions": {} } }),
+        )
+        .unwrap_err();
+        assert_eq!(bad["code"], "VALIDATION");
+        invoke(&f.webview, "delete_rule", json!({ "id": id })).unwrap();
+        assert_eq!(
+            invoke(&f.webview, "list_rules", json!({})).unwrap(),
+            json!([])
+        );
+
+        let schedule = invoke(
+            &f.webview,
+            "save_schedule",
+            json!({ "schedule": { "id": "", "name": "Nights", "enabled": true, "days": [4, 0, 4],
+                "startMinute": 1380, "endMinute": 360, "limitBps": 100_000 } }),
+        )
+        .unwrap();
+        assert_eq!(schedule["days"], json!([0, 4]));
+        assert_eq!(
+            invoke(&f.webview, "list_schedules", json!({}))
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+
+        // Duplicates come back with a machine-readable reason.
+        let url = json!({ "request": { "url": "https://example.com/dup.zip" } });
+        invoke(&f.webview, "add_download", url.clone()).unwrap();
+        let dup = invoke(&f.webview, "add_download", url).unwrap_err();
+        assert_eq!(dup["code"], "DUPLICATE");
+        assert_eq!(dup["duplicate"]["reason"], "inProgress");
     }
 
     #[test]

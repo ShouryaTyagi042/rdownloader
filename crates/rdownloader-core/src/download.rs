@@ -225,6 +225,14 @@ pub struct AddDownloadRequest {
     #[serde(default)]
     #[ts(optional)]
     pub page_url: Option<String>,
+    /// Add even if the same link is already downloaded or in progress.
+    #[serde(default)]
+    #[ts(optional)]
+    pub allow_duplicate: Option<bool>,
+    /// Start at this time instead of now (held until then).
+    #[serde(default)]
+    #[ts(optional)]
+    pub scheduled_at: Option<DateTime<Utc>>,
 }
 
 /// Direct file (aria2) or extracted media (yt-dlp).
@@ -267,6 +275,71 @@ pub struct DownloadError {
     pub message: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum DuplicateReason {
+    /// The same link is already queued, downloading or paused.
+    InProgress,
+    /// The same link was downloaded and the file is still there.
+    AlreadyDownloaded,
+    /// A rule skips files whose name already exists in the folder.
+    FileExists,
+}
+
+/// Why a download wasn't added (the user can choose "download anyway").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DuplicateInfo {
+    pub reason: DuplicateReason,
+    pub existing_id: Option<DownloadId>,
+    pub path: Option<String>,
+    pub message: String,
+}
+
+/// Why the app paused a download on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum HoldReason {
+    /// Waiting for its scheduled start time.
+    Schedule,
+    /// Waiting for the network to come back.
+    Offline,
+    /// Waiting for free disk space.
+    LowDisk,
+}
+
+impl HoldReason {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Schedule => "schedule",
+            Self::Offline => "offline",
+            Self::LowDisk => "lowDisk",
+        }
+    }
+
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        [Self::Schedule, Self::Offline, Self::LowDisk]
+            .into_iter()
+            .find(|h| h.as_str() == s)
+    }
+}
+
+/// A planned automatic retry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RetryPlan {
+    /// This will be retry number `attempt` (1-based).
+    pub attempt: u32,
+    pub max_attempts: u32,
+    pub at: DateTime<Utc>,
+}
+
 /// Lifecycle state plus the data that only exists in that state. Serialised
 /// with a `status` tag so TypeScript sees a discriminated union.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -292,9 +365,20 @@ pub enum DownloadState {
         #[serde(rename = "byUser")]
         by_user: bool,
         note: Option<String>,
+        /// Why automation is holding it; it resumes on its own.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        hold: Option<HoldReason>,
+        #[serde(rename = "scheduledAt", skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        scheduled_at: Option<DateTime<Utc>>,
     },
     Failed {
         error: DownloadError,
+        /// An automatic retry is planned.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        retry: Option<RetryPlan>,
     },
     Cancelled,
 }
@@ -324,6 +408,10 @@ pub struct DownloadTask {
     /// Queue order among waiting downloads: higher starts first.
     #[ts(type = "number")]
     pub priority: i64,
+    /// The download rule that shaped it (folder, speed limit…), if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub rule_name: Option<String>,
     #[serde(flatten)]
     #[ts(flatten)]
     pub state: DownloadState,
@@ -400,6 +488,8 @@ mod tests {
         let paused = serde_json::to_value(DownloadState::Paused {
             by_user: true,
             note: None,
+            hold: None,
+            scheduled_at: None,
         })
         .unwrap();
         assert_eq!(paused["status"], "paused");

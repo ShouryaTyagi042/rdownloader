@@ -9,6 +9,8 @@
  * Everything above the IPC layer (stores, models, components) runs for real.
  */
 import type {
+  AutomationSettings,
+  AutomationStatus,
   DownloadTask,
   EngineHealth,
   LibraryItem,
@@ -21,6 +23,7 @@ import * as commands from "@/lib/ipc/commands";
 import * as events from "@/lib/ipc/events";
 import { resetCaptureStore } from "@/stores/capture-store";
 import { resetDownloadsStore } from "@/stores/downloads-store";
+import { resetAutomationStore } from "@/stores/automation-store";
 import { resetLibraryStore } from "@/stores/library-store";
 import { resetPlaylistStore } from "@/stores/playlist-store";
 
@@ -41,6 +44,37 @@ export function makeTask(overrides: Partial<Record<string, unknown>> = {}): Down
     title: null,
     thumbnail: null,
     status: "queued",
+    ...overrides,
+  };
+}
+
+export function automationStatus(overrides: Partial<AutomationStatus> = {}): AutomationStatus {
+  return {
+    online: true,
+    lowDisk: [],
+    scheduleLimitBps: null,
+    activeSchedule: null,
+    recoveredAfterCrash: false,
+    recoveredDownloads: 0,
+    scheduled: 0,
+    retrying: 0,
+    checkedAt: null,
+    ...overrides,
+  };
+}
+
+export function automationSettings(
+  overrides: Partial<AutomationSettings> = {},
+): AutomationSettings {
+  return {
+    preventDuplicates: true,
+    autoRetry: true,
+    maxRetries: 5,
+    retryBaseSecs: 30,
+    retryMaxSecs: 1800,
+    pauseWhenOffline: true,
+    lowDiskMib: 1024,
+    prioritizeSingleDownloads: true,
     ...overrides,
   };
 }
@@ -102,6 +136,7 @@ export interface Backend {
   emitRemoved: (id: string) => void;
   emitCapture: (url: string) => void;
   emitLibrary: (id: string | null) => void;
+  emitAutomation: (status: AutomationStatus) => void;
 }
 
 export function installBackend(
@@ -114,12 +149,14 @@ export function installBackend(
     removed?: (id: string) => void;
     capture?: (url: string) => void;
     library?: (id: string | null) => void;
+    automation?: (status: AutomationStatus) => void;
   } = {};
   const unlisten = () => undefined;
   resetDownloadsStore();
   resetCaptureStore();
   resetPlaylistStore();
   resetLibraryStore();
+  resetAutomationStore();
 
   vi.mocked(events.onTaskChanged).mockImplementation((h) => {
     handlers.task = h;
@@ -149,6 +186,14 @@ export function installBackend(
     handlers.library = h;
     return Promise.resolve(unlisten);
   });
+  vi.mocked(events.onAutomationStatus).mockImplementation((h) => {
+    handlers.automation = h;
+    return Promise.resolve(unlisten);
+  });
+  vi.mocked(commands.getAutomationStatus).mockResolvedValue(automationStatus());
+  vi.mocked(commands.getAutomationSettings).mockResolvedValue(automationSettings());
+  vi.mocked(commands.listRules).mockResolvedValue([]);
+  vi.mocked(commands.listSchedules).mockResolvedValue([]);
   vi.mocked(commands.listLibrary).mockResolvedValue(emptyLibraryPage());
   vi.mocked(commands.getLibrarySettings).mockResolvedValue({
     organizeByCategory: false,
@@ -191,5 +236,6 @@ export function installBackend(
     emitRemoved: (id) => handlers.removed?.(id),
     emitCapture: (url) => handlers.capture?.(url),
     emitLibrary: (id) => handlers.library?.(id),
+    emitAutomation: (status) => handlers.automation?.(status),
   };
 }

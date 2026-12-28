@@ -145,7 +145,8 @@ function Preview({ result }: { result: MediaExtractionResult }) {
 }
 
 function MediaChoice({ result }: { result: MediaExtractionResult }) {
-  const { mode, quality, audio, subtitles, submitting, submitError, added } = useCaptureStore();
+  const { mode, quality, audio, subtitles, submitting, submitError, duplicate, added } =
+    useCaptureStore();
   const { setMode, setQuality, setAudio, toggleSubtitle, download } = useCaptureStore.getState();
   const goToDownloads = () => {
     useNavigationStore.getState().setView("downloads");
@@ -254,8 +255,18 @@ function MediaChoice({ result }: { result: MediaExtractionResult }) {
       ) : null}
 
       {submitError ? (
-        <p role="alert" className="selectable text-sm text-destructive">
+        <p role="alert" className="selectable flex items-center gap-3 text-sm text-destructive">
           {submitError}
+          {duplicate ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={submitting}
+              onClick={() => void download("queue", true)}
+            >
+              Download anyway
+            </Button>
+          ) : null}
         </p>
       ) : null}
       {added ? (

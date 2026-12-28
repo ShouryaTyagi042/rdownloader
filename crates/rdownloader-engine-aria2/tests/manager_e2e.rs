@@ -213,7 +213,9 @@ async fn failed_download_can_be_retried() {
     let failed = app
         .wait_for(task.id, |t| matches!(t.state, DownloadState::Failed { .. }))
         .await;
-    assert!(matches!(failed.state, DownloadState::Failed { ref error } if error.code == "aria2:3"));
+    assert!(
+        matches!(failed.state, DownloadState::Failed { ref error, .. } if error.code == "aria2:3")
+    );
 
     let retried = app.manager.retry(task.id).await.unwrap();
     assert_eq!(retried.state, DownloadState::Queued);

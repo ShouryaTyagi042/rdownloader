@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!\" FROM downloads WHERE status = 'failed' AND removed_at IS NULL\n               AND next_retry_at IS NOT NULL AND next_retry_at <= ?1 ORDER BY next_retry_at",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1231a2719cbdea47f2de5fbac10ea937163d31e9fcd61858770263b9f72a1614"
+}

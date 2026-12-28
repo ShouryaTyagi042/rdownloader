@@ -283,6 +283,9 @@ fn entry_request(
         }),
         origin: Some(DownloadOrigin::Playlist),
         page_url: Some(playlist.source_url.clone()).filter(|u| u.starts_with("http")),
+        // The batch applies its own skip rules (and "skip existing" off
+        // means the user wants them again).
+        allow_duplicate: Some(true),
         ..AddDownloadRequest::default()
     }
 }

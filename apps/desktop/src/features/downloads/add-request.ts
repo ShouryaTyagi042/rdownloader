@@ -1,6 +1,6 @@
 import type { AddDownloadRequest, ChecksumAlgorithm, HttpHeader } from "@rdownloader/shared";
 
-export type StartMode = "now" | "queue" | "paused";
+export type StartMode = "now" | "queue" | "later" | "paused";
 
 export interface HeaderRow {
   key: number;
@@ -13,6 +13,8 @@ export interface AddFormValues {
   filename: string;
   destinationDir: string;
   mode: StartMode;
+  /** `datetime-local` value for "later". */
+  startAt: string;
   headers: HeaderRow[];
   checksumAlgorithm: ChecksumAlgorithm;
   checksumDigest: string;
@@ -35,6 +37,7 @@ export function emptyForm(): AddFormValues {
     filename: "",
     destinationDir: "",
     mode: "queue",
+    startAt: "",
     headers: [],
     checksumAlgorithm: "sha-256",
     checksumDigest: "",
@@ -85,9 +88,23 @@ export function buildRequest(values: AddFormValues): AddDownloadRequest {
     case "queue":
       request.queuePosition = "back";
       break;
+    case "later": {
+      request.queuePosition = "back";
+      const at = new Date(values.startAt);
+      if (values.startAt && !Number.isNaN(at.getTime())) request.scheduledAt = at.toISOString();
+      break;
+    }
     case "paused":
       request.startPaused = true;
       break;
   }
   return request;
+}
+
+/** "2026-12-28T21:30" for a `datetime-local` input, an hour from `now`. */
+export function defaultStartAt(now = new Date()): string {
+  const d = new Date(now.getTime() + 60 * 60 * 1000);
+  d.setSeconds(0, 0);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${String(d.getFullYear())}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }

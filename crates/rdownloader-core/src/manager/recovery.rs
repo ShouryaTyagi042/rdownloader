@@ -96,6 +96,9 @@ impl DownloadManager {
             lock(&self.inner.live).remove(&id);
             self.publish(id).await?;
         }
+        if startup {
+            lock(&self.inner.automation).recovered_downloads += resumed;
+        }
         tracing::info!(resumed, "recovery complete");
         Ok(())
     }

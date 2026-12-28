@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT d.id AS \"id!\", d.status, d.paused_by_user, d.pause_note, d.filename,\n                d.destination_dir, d.file_path, d.total_bytes, d.downloaded_bytes, d.speed_bps,\n                d.connections, d.speed_limit_bps, d.checksum, d.error_code, d.error_message,\n                d.created_at AS \"created_at: DateTime<Utc>\",\n                d.started_at AS \"started_at: DateTime<Utc>\",\n                d.completed_at AS \"completed_at: DateTime<Utc>\",\n                s.url, s.safe_headers, s.had_sensitive_headers, s.origin,\n                r.engine_ref AS \"engine_ref?\", r.engine AS \"engine?\", d.priority, d.kind,\n                d.media_options, m.title AS \"title?\", m.thumbnail_url AS \"thumbnail?\"\n              FROM downloads d\n              JOIN download_sources s ON s.download_id = d.id\n              LEFT JOIN download_engine_refs r ON r.download_id = d.id\n              LEFT JOIN media_metadata m ON m.download_id = d.id\n              WHERE (?1 IS NULL OR d.id = ?1) AND d.removed_at IS NULL\n              ORDER BY d.created_at DESC",
+  "query": "SELECT d.id AS \"id!\", d.status, d.paused_by_user, d.pause_note, d.filename,\n                d.destination_dir, d.file_path, d.total_bytes, d.downloaded_bytes, d.speed_bps,\n                d.connections, d.speed_limit_bps, d.checksum, d.error_code, d.error_message,\n                d.created_at AS \"created_at: DateTime<Utc>\",\n                d.started_at AS \"started_at: DateTime<Utc>\",\n                d.completed_at AS \"completed_at: DateTime<Utc>\",\n                s.url, s.safe_headers, s.had_sensitive_headers, s.origin,\n                r.engine_ref AS \"engine_ref?\", r.engine AS \"engine?\", d.priority, d.kind,\n                d.media_options, m.title AS \"title?\", m.thumbnail_url AS \"thumbnail?\",\n                d.hold_reason, d.scheduled_at AS \"scheduled_at: DateTime<Utc>\", d.retry_count,\n                d.next_retry_at AS \"next_retry_at: DateTime<Utc>\", d.retry_max, d.rule_name\n              FROM downloads d\n              JOIN download_sources s ON s.download_id = d.id\n              LEFT JOIN download_engine_refs r ON r.download_id = d.id\n              LEFT JOIN media_metadata m ON m.download_id = d.id\n              WHERE (?1 IS NULL OR d.id = ?1) AND d.removed_at IS NULL\n              ORDER BY d.created_at DESC",
   "describe": {
     "columns": [
       {
@@ -321,6 +321,72 @@
             "name": "thumbnail_url"
           }
         }
+      },
+      {
+        "name": "hold_reason",
+        "ordinal": 29,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "hold_reason"
+          }
+        }
+      },
+      {
+        "name": "scheduled_at: DateTime<Utc>",
+        "ordinal": 30,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "scheduled_at"
+          }
+        }
+      },
+      {
+        "name": "retry_count",
+        "ordinal": 31,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "retry_count"
+          }
+        }
+      },
+      {
+        "name": "next_retry_at: DateTime<Utc>",
+        "ordinal": 32,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "next_retry_at"
+          }
+        }
+      },
+      {
+        "name": "retry_max",
+        "ordinal": 33,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "retry_max"
+          }
+        }
+      },
+      {
+        "name": "rule_name",
+        "ordinal": 34,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "rule_name"
+          }
+        }
       }
     ],
     "parameters": {
@@ -355,8 +421,14 @@
       false,
       true,
       true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      false,
       true
     ]
   },
-  "hash": "4db0bf4cf0e7716cc76b7a3f62be6cfa5ad4bf71d89278a2583b424db0c2132c"
+  "hash": "b1ebe66ce4084ed6822fe73e681902d281ac861769dd241826f168673e172d0a"
 }

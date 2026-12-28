@@ -45,6 +45,9 @@ pub enum CoreError {
     #[error("this link isn't a playlist")]
     NotAPlaylist,
 
+    #[error("{}", .0.message)]
+    Duplicate(crate::download::DuplicateInfo),
+
     #[error(transparent)]
     Engine(#[from] EngineError),
 

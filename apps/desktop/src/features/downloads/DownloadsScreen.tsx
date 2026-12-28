@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { useDownloadsStore } from "@/stores/downloads-store";
 
 import { AddDownloadDialog } from "./AddDownloadDialog";
+import { AutomationBanner } from "./AutomationBanner";
 import { DownloadRow } from "./DownloadRow";
 import { EngineBanner } from "./EngineBanner";
 import {
@@ -123,6 +124,7 @@ export function DownloadsScreen() {
         }
       />
       <EngineBanner health={health} />
+      <AutomationBanner />
       {bulkError ? (
         <p role="alert" className="mx-8 mb-3 text-sm text-destructive">
           {bulkError}

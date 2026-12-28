@@ -38,6 +38,9 @@ pub enum ValidationError {
     Media(String),
     #[error("naming template {0}")]
     Template(String),
+    /// An invalid setting or rule (message names the field).
+    #[error("{0}")]
+    Setting(String),
     #[error("a {0} download can't be removed; pause or cancel it first")]
     NotRemovable(&'static str),
     #[error("{field} must be between {min} and {max}")]

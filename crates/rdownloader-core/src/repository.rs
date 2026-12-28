@@ -8,7 +8,7 @@ use chrono::{DateTime, Utc};
 use crate::db::Database;
 use crate::download::{
     Checksum, DownloadError, DownloadId, DownloadKind, DownloadOrigin, DownloadState, DownloadTask,
-    HttpHeader,
+    HoldReason, HttpHeader, RetryPlan,
 };
 use crate::engine::{EngineKind, EngineRef};
 use crate::error::{CoreError, Result};
@@ -48,6 +48,13 @@ pub struct DownloadRecord {
     pub media: Option<MediaSelection>,
     pub title: Option<String>,
     pub thumbnail: Option<String>,
+    pub hold_reason: Option<HoldReason>,
+    pub scheduled_at: Option<DateTime<Utc>>,
+    pub retry_count: u32,
+    pub next_retry_at: Option<DateTime<Utc>>,
+    /// Set while an automatic retry is planned.
+    pub retry_plan: Option<RetryPlan>,
+    pub rule_name: Option<String>,
 }
 
 impl DownloadRecord {
@@ -68,12 +75,17 @@ impl DownloadRecord {
             TaskStatus::Paused => DownloadState::Paused {
                 by_user: self.paused_by_user,
                 note: self.pause_note.clone(),
+                hold: self.hold_reason,
+                scheduled_at: self
+                    .scheduled_at
+                    .filter(|_| self.hold_reason == Some(HoldReason::Schedule)),
             },
             TaskStatus::Failed => DownloadState::Failed {
                 error: self.error.clone().unwrap_or_else(|| DownloadError {
                     code: "unknown".into(),
                     message: "The download failed for an unknown reason.".into(),
                 }),
+                retry: self.retry_plan.clone(),
             },
             TaskStatus::Cancelled => DownloadState::Cancelled,
         };
@@ -90,6 +102,7 @@ impl DownloadRecord {
             title: self.title.clone(),
             thumbnail: self.thumbnail.clone(),
             priority: self.priority,
+            rule_name: self.rule_name.clone(),
             created_at: self.created_at,
             started_at: self.started_at,
             state,
@@ -118,6 +131,10 @@ pub struct NewDownload {
     pub engine_ref: EngineRef,
     /// `Queued`, or `Paused` when the request asked to start paused.
     pub initial_status: TaskStatus,
+    /// Paused by automation from the start (scheduled, low disk…), with a note.
+    pub hold: Option<(HoldReason, String)>,
+    pub scheduled_at: Option<DateTime<Utc>>,
+    pub rule_name: Option<String>,
 }
 
 /// Context for a status change.
@@ -127,6 +144,8 @@ pub struct Transition {
     pub by_user: bool,
     /// Only meaningful when moving to `Paused`.
     pub note: Option<String>,
+    /// Only meaningful when moving to `Paused`: automation's reason.
+    pub hold: Option<HoldReason>,
     /// Only meaningful when moving to `Failed`.
     pub error: Option<DownloadError>,
     /// Free text recorded in `download_history`.
@@ -186,6 +205,12 @@ struct Row {
     media_options: Option<String>,
     title: Option<String>,
     thumbnail: Option<String>,
+    hold_reason: Option<String>,
+    scheduled_at: Option<DateTime<Utc>>,
+    retry_count: i64,
+    next_retry_at: Option<DateTime<Utc>>,
+    retry_max: i64,
+    rule_name: Option<String>,
 }
 
 impl TryFrom<Row> for DownloadRecord {
@@ -240,8 +265,27 @@ impl TryFrom<Row> for DownloadRecord {
                 .map_err(|_| corrupt("invalid media options"))?,
             title: row.title,
             thumbnail: row.thumbnail,
+            hold_reason: row.hold_reason.as_deref().and_then(HoldReason::parse),
+            scheduled_at: row.scheduled_at,
+            retry_count: u32::try_from(row.retry_count).unwrap_or(0),
+            next_retry_at: row.next_retry_at,
+            retry_plan: row.next_retry_at.map(|at| RetryPlan {
+                attempt: u32::try_from(row.retry_count).unwrap_or(0),
+                max_attempts: u32::try_from(row.retry_max).unwrap_or(0),
+                at,
+            }),
+            rule_name: row.rule_name,
         })
     }
+}
+
+fn ids(rows: &[String]) -> Result<Vec<DownloadId>> {
+    rows.iter()
+        .map(|s| {
+            s.parse()
+                .map_err(|_| CoreError::Corrupt(format!("invalid download id {s:?}")))
+        })
+        .collect()
 }
 
 fn parse_status(s: &str) -> Option<TaskStatus> {
@@ -311,7 +355,10 @@ impl DownloadRepository {
         let id = new.id.to_string();
         let now = Utc::now();
         let status = new.initial_status.as_str();
-        let paused_by_user = i64::from(new.initial_status == TaskStatus::Paused);
+        let paused_by_user =
+            i64::from(new.initial_status == TaskStatus::Paused && new.hold.is_none());
+        let hold_reason = new.hold.as_ref().map(|(h, _)| h.as_str());
+        let pause_note = new.hold.as_ref().map(|(_, n)| n.clone());
         let destination = path_str(&new.destination_dir);
         let connections = new.connections.map(i64::from);
         let speed_limit = new.speed_limit_bps.map(to_i64);
@@ -340,8 +387,9 @@ impl DownloadRepository {
         let mut tx = self.db.begin_write().await?;
         sqlx::query!(
             r"INSERT INTO downloads (id, status, paused_by_user, filename, destination_dir,
-                connections, speed_limit_bps, checksum, created_at, updated_at, kind, media_options)
-              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11)",
+                connections, speed_limit_bps, checksum, created_at, updated_at, kind, media_options,
+                hold_reason, pause_note, scheduled_at, rule_name)
+              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
             id,
             status,
             paused_by_user,
@@ -352,7 +400,11 @@ impl DownloadRepository {
             checksum,
             now,
             kind,
-            media_options
+            media_options,
+            hold_reason,
+            pause_note,
+            new.scheduled_at,
+            new.rule_name
         )
         .execute(&mut *tx)
         .await?;
@@ -406,7 +458,9 @@ impl DownloadRepository {
                 d.completed_at AS "completed_at: DateTime<Utc>",
                 s.url, s.safe_headers, s.had_sensitive_headers, s.origin,
                 r.engine_ref AS "engine_ref?", r.engine AS "engine?", d.priority, d.kind,
-                d.media_options, m.title AS "title?", m.thumbnail_url AS "thumbnail?"
+                d.media_options, m.title AS "title?", m.thumbnail_url AS "thumbnail?",
+                d.hold_reason, d.scheduled_at AS "scheduled_at: DateTime<Utc>", d.retry_count,
+                d.next_retry_at AS "next_retry_at: DateTime<Utc>", d.retry_max, d.rule_name
               FROM downloads d
               JOIN download_sources s ON s.download_id = d.id
               LEFT JOIN download_engine_refs r ON r.download_id = d.id
@@ -489,6 +543,116 @@ impl DownloadRepository {
         Ok(())
     }
 
+    /// Plans an automatic retry: `attempt` of `max` at `at`.
+    pub async fn plan_retry(
+        &self,
+        id: DownloadId,
+        attempt: u32,
+        max: u32,
+        at: DateTime<Utc>,
+    ) -> Result<()> {
+        let key = id.to_string();
+        let (attempt, max) = (i64::from(attempt), i64::from(max));
+        sqlx::query!(
+            "UPDATE downloads SET retry_count = ?2, retry_max = ?3, next_retry_at = ?4 WHERE id = ?1",
+            key,
+            attempt,
+            max,
+            at
+        )
+        .execute(self.db.pool())
+        .await?;
+        Ok(())
+    }
+
+    /// Forgets automatic-retry history (the user retried or it succeeded).
+    pub async fn reset_retries(&self, id: DownloadId) -> Result<()> {
+        let key = id.to_string();
+        sqlx::query!(
+            "UPDATE downloads SET retry_count = 0, retry_max = 0, next_retry_at = NULL WHERE id = ?1",
+            key
+        )
+        .execute(self.db.pool())
+        .await?;
+        Ok(())
+    }
+
+    /// Failed downloads whose automatic retry is due.
+    pub async fn due_retries(&self, now: DateTime<Utc>) -> Result<Vec<DownloadId>> {
+        ids(&sqlx::query_scalar!(
+            r#"SELECT id AS "id!" FROM downloads WHERE status = 'failed' AND removed_at IS NULL
+               AND next_retry_at IS NOT NULL AND next_retry_at <= ?1 ORDER BY next_retry_at"#,
+            now
+        )
+        .fetch_all(self.db.pool())
+        .await?)
+    }
+
+    /// Downloads automation paused for `reason`.
+    pub async fn held(&self, reason: HoldReason) -> Result<Vec<DownloadId>> {
+        let reason = reason.as_str();
+        ids(&sqlx::query_scalar!(
+            r#"SELECT id AS "id!" FROM downloads WHERE status = 'paused' AND removed_at IS NULL
+               AND hold_reason = ?1 ORDER BY priority DESC, created_at"#,
+            reason
+        )
+        .fetch_all(self.db.pool())
+        .await?)
+    }
+
+    /// Scheduled downloads whose start time has come.
+    pub async fn due_scheduled(&self, now: DateTime<Utc>) -> Result<Vec<DownloadId>> {
+        ids(&sqlx::query_scalar!(
+            r#"SELECT id AS "id!" FROM downloads WHERE status = 'paused' AND removed_at IS NULL
+               AND hold_reason = 'schedule' AND scheduled_at <= ?1 ORDER BY scheduled_at"#,
+            now
+        )
+        .fetch_all(self.db.pool())
+        .await?)
+    }
+
+    /// Turns an automation hold into a pause by the user (who then decides).
+    pub async fn take_over_hold(&self, id: DownloadId) -> Result<()> {
+        let key = id.to_string();
+        let now = Utc::now();
+        sqlx::query!(
+            "UPDATE downloads SET paused_by_user = 1, hold_reason = NULL, scheduled_at = NULL,
+               pause_note = NULL, updated_at = ?2 WHERE id = ?1 AND status = 'paused'",
+            key,
+            now
+        )
+        .execute(self.db.pool())
+        .await?;
+        Ok(())
+    }
+
+    /// Non-removed downloads of a URL: id, status and file path.
+    pub async fn by_url(
+        &self,
+        url: &str,
+    ) -> Result<Vec<(DownloadId, TaskStatus, Option<PathBuf>)>> {
+        sqlx::query!(
+            r#"SELECT d.id AS "id!", d.status, d.file_path FROM downloads d
+               JOIN download_sources s ON s.download_id = d.id
+               WHERE s.url = ?1 AND d.removed_at IS NULL ORDER BY d.created_at DESC"#,
+            url
+        )
+        .fetch_all(self.db.pool())
+        .await?
+        .into_iter()
+        .map(|r| {
+            Ok((
+                r.id.parse()
+                    .map_err(|_| CoreError::Corrupt(format!("invalid id {}", r.id)))?,
+                parse_status(&r.status).ok_or_else(|| {
+                    CoreError::Corrupt(format!("download {}: invalid status", r.id))
+                })?,
+                r.file_path.map(PathBuf::from),
+            ))
+        })
+        .collect()
+    }
+
     /// Records that a completed download's file moved (library organising).
     pub async fn relocate(
         &self,
@@ -565,6 +729,11 @@ impl DownloadRepository {
         let now = Utc::now();
         let to_str = to.as_str();
         let paused_by_user = i64::from(to == TaskStatus::Paused && ctx.by_user);
+        let hold = if to == TaskStatus::Paused {
+            ctx.hold.map(HoldReason::as_str)
+        } else {
+            None
+        };
         let note = if to == TaskStatus::Paused {
             ctx.note.clone()
         } else {
@@ -584,6 +753,9 @@ impl DownloadRepository {
                 started_at = CASE WHEN ?2 = 'downloading' AND started_at IS NULL THEN ?7 ELSE started_at END,
                 completed_at = CASE WHEN ?2 = 'completed' THEN ?7 ELSE completed_at END,
                 speed_bps = CASE WHEN ?2 = 'downloading' THEN speed_bps ELSE 0 END,
+                hold_reason = ?8,
+                scheduled_at = CASE WHEN ?8 = 'schedule' THEN scheduled_at ELSE NULL END,
+                next_retry_at = NULL,
                 updated_at = ?7
               WHERE id = ?1",
             id_str,
@@ -592,7 +764,8 @@ impl DownloadRepository {
             note,
             error_code,
             error_message,
-            now
+            now,
+            hold
         )
         .execute(&mut *tx)
         .await?;
@@ -698,6 +871,9 @@ mod tests {
             engine: EngineKind::Aria2,
             engine_ref: EngineRef(format!("{:016x}", rand_u64())),
             initial_status: status,
+            hold: None,
+            scheduled_at: None,
+            rule_name: None,
         }
     }
 

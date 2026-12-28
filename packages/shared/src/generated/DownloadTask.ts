@@ -3,6 +3,8 @@ import type { DownloadError } from "./DownloadError";
 import type { DownloadId } from "./DownloadId";
 import type { DownloadKind } from "./DownloadKind";
 import type { DownloadOrigin } from "./DownloadOrigin";
+import type { HoldReason } from "./HoldReason";
+import type { RetryPlan } from "./RetryPlan";
 
 /**
  * A download as the UI sees it.
@@ -19,9 +21,21 @@ title: string | null, thumbnail: string | null, createdAt: string, startedAt: st
 /**
  * Queue order among waiting downloads: higher starts first.
  */
-priority: number, } & ({ "status": "queued" } | { "status": "extracting" } | { "status": "downloading", speedBps: number, connections: number, } | { "status": "processing" } | { "status": "completed", completedAt: string, } | { "status": "paused", 
+priority: number, 
+/**
+ * The download rule that shaped it (folder, speed limit…), if any.
+ */
+ruleName?: string, } & ({ "status": "queued" } | { "status": "extracting" } | { "status": "downloading", speedBps: number, connections: number, } | { "status": "processing" } | { "status": "completed", completedAt: string, } | { "status": "paused", 
 /**
  * False when the app paused it (e.g. after a restart it could not
  * safely resume).
  */
-byUser: boolean, note: string | null, } | { "status": "failed", error: DownloadError, } | { "status": "cancelled" });
+byUser: boolean, note: string | null, 
+/**
+ * Why automation is holding it; it resumes on its own.
+ */
+hold?: HoldReason, scheduledAt?: string, } | { "status": "failed", error: DownloadError, 
+/**
+ * An automatic retry is planned.
+ */
+retry?: RetryPlan, } | { "status": "cancelled" });

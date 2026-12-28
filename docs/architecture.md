@@ -136,6 +136,26 @@ React UI ── lib/ipc/commands.ts ──invoke──► src-tauri/commands.rs 
 
 - All write transactions now use `BEGIN IMMEDIATE` (`Database::begin_write`).
 
+## What Phase 7 added
+
+- `rdownloader_core::automation` (ADR 0012):
+  - rules and bandwidth schedules, with persistence;
+  - automation settings, backoff and the retryable-error policy;
+  - smart file names;
+  - `SystemProbe` (network interfaces, free space).
+- `rdownloader_core::session` detects crashes.
+- `manager/automation.rs`:
+  - `plan_add` applies duplicate checks, rules, smart names, holds and priority;
+  - retries are planned after failures;
+  - the automation tick runs every 15 s;
+  - status is reported as `automation://status`.
+- Downloads are paused _by automation_ with a hold reason and released only by automation.
+- UI:
+  - Settings → Rules and automation (settings, rules with presets and editor, bandwidth schedules);
+  - notices in Downloads (offline, low disk, schedule limit, crash recovery);
+  - retry, scheduled and rule notes on rows;
+  - "Start later" and "Download anyway" when adding.
+
 ## Crate and package boundaries
 
 ```text
@@ -196,3 +216,4 @@ Recorded as ADRs in [`adr/`](adr/):
 9. [yt-dlp as a second engine; the manager routes by download kind](adr/0009-ytdlp-engine-and-multi-engine-manager.md)
 10. [Playlists as batches of media downloads; our own naming templates](adr/0010-playlists-and-naming-templates.md)
 11. [Media library processed by background workers; thumbnails served by id](adr/0011-media-library-processing.md)
+12. [Smart download management: rules at add time, holds, and an automation tick](adr/0012-smart-download-management.md)

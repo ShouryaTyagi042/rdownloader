@@ -4,9 +4,9 @@ A local-first, media-first download manager for macOS (Windows later): a Tauri 2
 Rust core, aria2 for general downloads, yt-dlp + FFmpeg for media, and a Chrome extension that talks
 to the app over Native Messaging. No cloud backend.
 
-> **Status:** Phase 6 complete: finished downloads land in a searchable library with metadata,
-> thumbnails, automatic categories and duplicate detection, optionally filed into folders per
-> category. See
+> **Status:** Phase 7 complete: download rules (folders per file type, category or site, skip
+> existing, speed limits), bandwidth schedules, duplicate warnings, scheduled starts, automatic
+> retries with backoff, and pauses for lost network or low disk that resume on their own. See
 > [`docs/implementation-status.md`](docs/implementation-status.md).
 
 ## Prerequisites

@@ -32,6 +32,8 @@ interface CaptureState {
   subtitles: string[];
   submitting: boolean;
   submitError: string | null;
+  /** The link is already downloaded or in progress; offer "download anyway". */
+  duplicate: boolean;
   /** Title of the last download added from this screen. */
   added: string | null;
   init: () => Promise<void>;
@@ -40,7 +42,7 @@ interface CaptureState {
   setQuality: (key: string) => void;
   setAudio: (format: AudioFormat) => void;
   toggleSubtitle: (language: string) => void;
-  download: (mode: AddMode) => Promise<void>;
+  download: (mode: AddMode, allowDuplicate?: boolean) => Promise<void>;
 }
 
 const INITIAL = {
@@ -50,6 +52,7 @@ const INITIAL = {
   subtitles: [] as string[],
   submitting: false,
   submitError: null,
+  duplicate: false,
   added: null,
 };
 
@@ -113,7 +116,7 @@ export const useCaptureStore = create<CaptureState>()((set, get) => ({
     });
   },
 
-  download: async (mode) => {
+  download: async (mode, allowDuplicate = false) => {
     const { extraction, quality, audio, subtitles } = get();
     if (extraction.status !== "ready") return;
     const { result } = extraction;
@@ -122,17 +125,19 @@ export const useCaptureStore = create<CaptureState>()((set, get) => ({
       get().mode === "audio"
         ? audioSelection(audio, subtitles)
         : { ...(option?.selection ?? { format: "bv*+ba/b" }), subtitles: [...subtitles] };
-    set({ submitting: true, submitError: null, added: null });
+    set({ submitting: true, submitError: null, duplicate: false, added: null });
     try {
       await useDownloadsStore.getState().add({
         url: result.webpageUrl || extraction.url,
         media: selection,
         mediaInfo: mediaInfo(result, get().mode === "video" ? option : undefined),
         ...(mode === "paused" ? { startPaused: true } : { queuePosition: "back" as const }),
+        ...(allowDuplicate ? { allowDuplicate: true } : {}),
       });
       set({ added: result.title });
     } catch (error) {
-      set({ submitError: toIpcError(error).message });
+      const err = toIpcError(error);
+      set({ submitError: err.message, duplicate: err.code === "DUPLICATE" });
     } finally {
       set({ submitting: false });
     }

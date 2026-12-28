@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE downloads SET retry_count = ?2, retry_max = ?3, next_retry_at = ?4 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "e694364f2da946f174ddcc5e70bd83a23fb86d95d7e1b63af7d73ca38f6d58f0"
+}

@@ -74,6 +74,7 @@ pub fn event_reply(event: ManagerEvent) -> Reply {
         }
         ManagerEvent::Removed(id) => ("removed", json!({ "id": id })),
         ManagerEvent::Engine(health) => ("engine", json!(health)),
+        ManagerEvent::Automation(status) => ("automation", json!(status)),
     };
     Reply::Event {
         event: name.into(),

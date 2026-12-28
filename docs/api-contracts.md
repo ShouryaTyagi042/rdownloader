@@ -101,6 +101,27 @@ type AppInfo = {
 - Thumbnails are served at `thumb://localhost/<download id>.jpg` (`http://thumb.localhost/...` on Windows). Only a bare UUID is accepted; anything else gets 400 or 404.
 - Open and reveal reuse `open_download` / `reveal_download` with the item's id.
 
+### Smart download management (Phase 7)
+
+- `AddDownloadRequest` gains:
+  - `allowDuplicate`: add even if the link is already downloaded or in progress;
+  - `scheduledAt`: start later; the download is held until then.
+- `DownloadTask` gains `ruleName` (the rules that shaped it).
+  - `Paused` gains `hold` (`schedule` / `offline` / `lowDisk`) and `scheduledAt`.
+  - `Failed` gains `retry: { attempt, maxAttempts, at }` when an automatic retry is planned.
+- `DUPLICATE` errors carry `duplicate: { reason (inProgress / alreadyDownloaded / fileExists), existingId, path, message }`.
+- `AutomationSettings` fields:
+  - `preventDuplicates`, `prioritizeSingleDownloads`, `pauseWhenOffline`;
+  - `autoRetry`, `maxRetries`, `retryBaseSecs`, `retryMaxSecs`;
+  - `lowDiskMib`.
+- `AutomationStatus` fields:
+  - `online`, `lowDisk[]` (`path`, `freeBytes`, `thresholdBytes`);
+  - `scheduleLimitBps`, `activeSchedule`;
+  - `recoveredAfterCrash`, `recoveredDownloads`;
+  - `scheduled`, `retrying`, `checkedAt`.
+- `DownloadRule`: `id` (empty to create), `name`, `enabled`, `conditions { domains[], extensions[], categories[] }`, `actions { folder?, skipIfExists, speedLimitBps?, priority? (high / low) }`.
+- `BandwidthSchedule`: `id` (empty to create), `name`, `enabled`, `days[]`, `startMinute`, `endMinute`, `limitBps`.
+
 ### Task lifecycle
 
 Allowed transitions (enforced by `TaskStatus::can_transition_to`; anything else is
@@ -149,6 +170,11 @@ message}`; `completed` → `completedAt`. See `packages/shared/src/generated/` f
 | `set_library_category`                                                      | `{ id, category \| null }`        | `LibraryItem`                   | 6     |
 | `rescan_library`                                                            | —                                 | `number` (items re-queued)      | 6     |
 | `get_library_settings` / `update_library_settings`                          | — / `{ settings }`                | `LibrarySettings`               | 6     |
+| `get_automation_settings` / `update_automation_settings`                    | — / `{ settings }`                | `AutomationSettings`            | 7     |
+| `automation_status`                                                         | —                                 | `AutomationStatus`              | 7     |
+| `list_rules` / `save_rule` / `delete_rule`                                  | — / `{ rule }` / `{ id }`         | `DownloadRule[]` / rule / —     | 7     |
+| `reorder_rules`                                                             | `{ ids }`                         | `DownloadRule[]`                | 7     |
+| `list_schedules` / `save_schedule` / `delete_schedule`                      | — / `{ schedule }` / `{ id }`     | `BandwidthSchedule[]` / … / —   | 7     |
 
 `AddDownloadRequest`: `url` (http/https only), optional `filename` (a bare name; separators, `..` and
 control characters are rejected), `destinationDir` (an existing absolute folder; defaults to the

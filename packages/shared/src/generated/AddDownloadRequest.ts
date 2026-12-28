@@ -38,4 +38,12 @@ mediaInfo?: MediaInfo,
 /**
  * Page the link was found on (recorded with the download, never sent).
  */
-pageUrl?: string, };
+pageUrl?: string, 
+/**
+ * Add even if the same link is already downloaded or in progress.
+ */
+allowDuplicate?: boolean, 
+/**
+ * Start at this time instead of now (held until then).
+ */
+scheduledAt?: string, };

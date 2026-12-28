@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE downloads SET paused_by_user = 1, hold_reason = NULL, scheduled_at = NULL,\n               pause_note = NULL, updated_at = ?2 WHERE id = ?1 AND status = 'paused'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "645f0fb07fd52ece3fe435c6d804ef2c7a93ea3b19e51ca78d043474cb4f7d2e"
+}

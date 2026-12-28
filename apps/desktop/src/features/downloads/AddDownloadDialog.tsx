@@ -1,3 +1,4 @@
+import type { DuplicateInfo } from "@rdownloader/shared";
 import { FolderOpen, Info, Loader2, Plus, Trash2 } from "lucide-react";
 import { useId, useState, type SubmitEvent } from "react";
 
@@ -11,6 +12,7 @@ import { useDownloadsStore } from "@/stores/downloads-store";
 import {
   CHECKSUM_ALGORITHMS,
   buildRequest,
+  defaultStartAt,
   emptyForm,
   isSensitiveHeader,
   type AddFormValues,
@@ -23,6 +25,7 @@ const inputClass =
 const MODES: readonly { key: StartMode; label: string; hint: string }[] = [
   { key: "now", label: "Start now", hint: "Jumps to the front of the queue" },
   { key: "queue", label: "Add to queue", hint: "Starts when a slot is free" },
+  { key: "later", label: "Start later", hint: "At a time you choose" },
   { key: "paused", label: "Add paused", hint: "Waits until you resume it" },
 ];
 
@@ -53,6 +56,7 @@ function AddDownloadForm({ onDone }: { onDone: () => void }) {
   const [values, setValues] = useState<AddFormValues>(emptyForm);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [duplicate, setDuplicate] = useState<DuplicateInfo | null>(null);
   const [nextKey, setNextKey] = useState(1);
   const id = useId();
   const set = (patch: Partial<AddFormValues>) => {
@@ -60,18 +64,25 @@ function AddDownloadForm({ onDone }: { onDone: () => void }) {
   };
   const hasSensitive = values.headers.some((h) => isSensitiveHeader(h.name));
 
-  async function submit(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function send(allowDuplicate: boolean) {
     setSubmitting(true);
     setError(null);
+    setDuplicate(null);
     try {
-      await add(buildRequest(values));
+      await add({ ...buildRequest(values), ...(allowDuplicate ? { allowDuplicate: true } : {}) });
       onDone();
     } catch (e) {
-      setError(toIpcError(e).message);
+      const err = toIpcError(e);
+      if (err.code === "DUPLICATE" && err.duplicate) setDuplicate(err.duplicate);
+      else setError(err.message);
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await send(false);
   }
 
   async function browse() {
@@ -148,7 +159,7 @@ function AddDownloadForm({ onDone }: { onDone: () => void }) {
 
       <fieldset className="space-y-2">
         <legend className="mb-2 text-xs font-medium text-muted-foreground">When</legend>
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className="grid gap-2 sm:grid-cols-4">
           {MODES.map((mode) => (
             <label
               key={mode.key}
@@ -163,7 +174,12 @@ function AddDownloadForm({ onDone }: { onDone: () => void }) {
                 className="sr-only"
                 checked={values.mode === mode.key}
                 onChange={() => {
-                  set({ mode: mode.key });
+                  set({
+                    mode: mode.key,
+                    ...(mode.key === "later" && !values.startAt
+                      ? { startAt: defaultStartAt() }
+                      : {}),
+                  });
                 }}
               />
               <span className="block font-medium">{mode.label}</span>
@@ -171,6 +187,21 @@ function AddDownloadForm({ onDone }: { onDone: () => void }) {
             </label>
           ))}
         </div>
+        {values.mode === "later" ? (
+          <label className="flex items-center gap-2 pt-1 text-sm">
+            <span className="text-muted-foreground">Start at</span>
+            <input
+              type="datetime-local"
+              required
+              aria-label="Start at"
+              className={cn(inputClass, "w-56")}
+              value={values.startAt}
+              onChange={(e) => {
+                set({ startAt: e.target.value });
+              }}
+            />
+          </label>
+        ) : null}
       </fieldset>
 
       <details className="group space-y-3 rounded-md border px-3 py-2">
@@ -307,6 +338,20 @@ function AddDownloadForm({ onDone }: { onDone: () => void }) {
         <p role="alert" className="selectable text-sm text-destructive">
           {error}
         </p>
+      ) : null}
+      {duplicate ? (
+        <div role="alert" className="flex items-center gap-3 rounded-md bg-muted px-3 py-2 text-sm">
+          <span className="selectable flex-1">{duplicate.message}</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={submitting}
+            onClick={() => void send(true)}
+          >
+            Download anyway
+          </Button>
+        </div>
       ) : null}
 
       <div className="flex justify-end gap-2">

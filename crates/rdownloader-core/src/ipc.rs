@@ -41,6 +41,8 @@ pub mod events {
     pub const CAPTURE: &str = "capture://request";
     /// The library changed (payload: the affected download id, or null).
     pub const LIBRARY: &str = "library://changed";
+    /// Automation status (network, disk, schedules, crash recovery).
+    pub const AUTOMATION: &str = "automation://status";
 }
 
 /// Machine-readable error category for the UI.
@@ -55,6 +57,8 @@ pub enum IpcErrorCode {
     EngineUnavailable,
     Engine,
     Extraction,
+    /// Not added because it's a duplicate; see `IpcError.duplicate`.
+    Duplicate,
     Internal,
 }
 
@@ -70,6 +74,10 @@ pub struct IpcError {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub reason: Option<crate::media::ExtractionErrorKind>,
+    /// Details for `DUPLICATE` errors.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub duplicate: Option<crate::download::DuplicateInfo>,
 }
 
 impl IpcError {
@@ -79,6 +87,7 @@ impl IpcError {
             code: IpcErrorCode::Internal,
             message: message.into(),
             reason: None,
+            duplicate: None,
         }
     }
 }
@@ -95,6 +104,7 @@ impl From<CoreError> for IpcError {
             CoreError::Engine(EngineError::Unavailable(_)) => IpcErrorCode::EngineUnavailable,
             CoreError::Engine(_) => IpcErrorCode::Engine,
             CoreError::Extraction(_) => IpcErrorCode::Extraction,
+            CoreError::Duplicate(_) => IpcErrorCode::Duplicate,
             CoreError::Corrupt(_)
             | CoreError::SettingDecode { .. }
             | CoreError::SettingEncode { .. } => IpcErrorCode::Internal,
@@ -103,10 +113,15 @@ impl From<CoreError> for IpcError {
             CoreError::Extraction(e) => Some(e.kind),
             _ => None,
         };
+        let duplicate = match &err {
+            CoreError::Duplicate(d) => Some(d.clone()),
+            _ => None,
+        };
         Self {
             code,
             message: err.to_string(),
             reason,
+            duplicate,
         }
     }
 }

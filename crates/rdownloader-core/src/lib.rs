@@ -4,6 +4,7 @@
 //! engine, so it can be unit-tested without a webview or external binaries.
 //! The desktop crate wires these pieces into the application.
 
+pub mod automation;
 pub mod db;
 pub mod download;
 pub mod engine;
@@ -16,6 +17,7 @@ pub mod media;
 pub mod playlist;
 pub mod playlist_repo;
 pub mod repository;
+pub mod session;
 pub mod settings;
 pub mod task;
 pub mod tools;

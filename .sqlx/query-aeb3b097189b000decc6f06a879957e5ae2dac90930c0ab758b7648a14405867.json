@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!\", name, enabled AS \"enabled!: bool\", days, start_minute, end_minute, limit_bps\n               FROM bandwidth_schedules ORDER BY created_at",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "bandwidth_schedules",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "bandwidth_schedules",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "enabled!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "bandwidth_schedules",
+            "name": "enabled"
+          }
+        }
+      },
+      {
+        "name": "days",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "bandwidth_schedules",
+            "name": "days"
+          }
+        }
+      },
+      {
+        "name": "start_minute",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "bandwidth_schedules",
+            "name": "start_minute"
+          }
+        }
+      },
+      {
+        "name": "end_minute",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "bandwidth_schedules",
+            "name": "end_minute"
+          }
+        }
+      },
+      {
+        "name": "limit_bps",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "bandwidth_schedules",
+            "name": "limit_bps"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "aeb3b097189b000decc6f06a879957e5ae2dac90930c0ab758b7648a14405867"
+}

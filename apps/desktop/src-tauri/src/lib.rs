@@ -71,6 +71,16 @@ pub fn run() {
             commands::rescan_library,
             commands::get_library_settings,
             commands::update_library_settings,
+            commands::get_automation_settings,
+            commands::update_automation_settings,
+            commands::automation_status,
+            commands::list_rules,
+            commands::save_rule,
+            commands::delete_rule,
+            commands::reorder_rules,
+            commands::list_schedules,
+            commands::save_schedule,
+            commands::delete_schedule,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build the RDownloader application");
@@ -98,6 +108,7 @@ async fn forward_events<R: Runtime>(
             }
             Ok(ManagerEvent::Engine(health)) => app.emit(events::ENGINE, health),
             Ok(ManagerEvent::Removed(id)) => app.emit(events::REMOVED, id),
+            Ok(ManagerEvent::Automation(status)) => app.emit(events::AUTOMATION, status),
             Err(RecvError::Lagged(skipped)) => {
                 tracing::debug!(skipped, "UI event relay lagged");
                 continue;
@@ -165,4 +176,11 @@ fn init_tracing() {
         .with_env_filter(filter)
         .with_writer(std::io::stderr)
         .try_init();
+    // Panics are logged before the default handler runs, so a crash leaves
+    // a trace; the session marker triggers recovery on the next start.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        tracing::error!(panic = %info, "RDownloader panicked");
+        default_hook(info);
+    }));
 }

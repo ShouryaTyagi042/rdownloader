@@ -1,6 +1,8 @@
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { Separator } from "@/components/ui/separator";
 
+import { AutomationPanel } from "@/features/automation/AutomationPanel";
+
 import { AboutPanel } from "./AboutPanel";
 import { EngineSettingsForm } from "./EngineSettingsForm";
 import { LibrarySettingsForm } from "./LibrarySettingsForm";
@@ -11,7 +13,7 @@ export function SettingsScreen() {
     <>
       <ScreenHeader
         title="Settings"
-        description="Download engine, playlists, library and app information."
+        description="Download engine, rules and automation, playlists, library and app information."
       />
       <div className="space-y-6 px-8 pb-8">
         <Separator />
@@ -20,6 +22,13 @@ export function SettingsScreen() {
             Download engine
           </h2>
           <EngineSettingsForm />
+        </section>
+        <Separator />
+        <section aria-labelledby="automation-heading" className="space-y-3">
+          <h2 id="automation-heading" className="text-sm font-medium">
+            Rules and automation
+          </h2>
+          <AutomationPanel />
         </section>
         <Separator />
         <section aria-labelledby="playlist-heading" className="space-y-3">
