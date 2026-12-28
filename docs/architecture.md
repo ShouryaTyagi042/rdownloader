@@ -100,6 +100,17 @@ React UI ── lib/ipc/commands.ts ──invoke──► src-tauri/commands.rs 
   - playlists list their entries, each of which can be opened.
 - Extension: "Send this page", "Open in app" for streams, and a context-menu entry. All use the `captureMedia` command.
 
+## What Phase 5 added
+
+- `rdownloader-core::playlist`: quality profiles, naming templates (validation and rendering) and batch types. `playlist_repo` holds persistence, and `manager/playlists.rs` holds import and batch queueing (ADR 0010).
+- A batch is a set of ordinary media downloads (`origin = playlist`) linked from `playlist_items`. Playlist progress is derived from those downloads.
+- Media Capture opens playlists in a batch view with:
+  - thumbnails, titles and durations;
+  - per-entry checkboxes plus select all and select none;
+  - quality, a name template with presets and a preview, a subfolder option and skip-existing;
+  - per-entry live status and playlist progress.
+- A recent-playlists list sits on the empty Capture screen, and Settings holds the playlist defaults.
+
 ## Crate and package boundaries
 
 ```text
@@ -158,3 +169,4 @@ Recorded as ADRs in [`adr/`](adr/):
 7. [Open/reveal by id only, and UI end-to-end tests in WebKit](adr/0007-ui-capabilities-and-e2e-testing.md)
 8. [Native messaging through a host binary and an authenticated local socket](adr/0008-native-messaging-bridge.md)
 9. [yt-dlp as a second engine; the manager routes by download kind](adr/0009-ytdlp-engine-and-multi-engine-manager.md)
+10. [Playlists as batches of media downloads; our own naming templates](adr/0010-playlists-and-naming-templates.md)

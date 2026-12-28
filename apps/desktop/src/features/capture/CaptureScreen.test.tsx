@@ -162,45 +162,6 @@ describe("Media Capture", () => {
     expect(alert).toHaveTextContent("can't be downloaded. This is intentional");
   });
 
-  it("lists playlist entries and opens one", async () => {
-    const user = userEvent.setup();
-    installBackend();
-    vi.mocked(extractMedia).mockResolvedValueOnce({
-      ...VIDEO,
-      title: "Open Movies",
-      formats: [],
-      subtitles: [],
-      playlist: {
-        title: "Open Movies",
-        count: 2,
-        entries: [
-          {
-            id: "a",
-            url: "https://video.example/watch?v=a",
-            title: "Sintel",
-            duration: 888,
-            thumbnail: null,
-          },
-          {
-            id: "b",
-            url: "https://video.example/watch?v=b",
-            title: "Tears of Steel",
-            duration: 734,
-            thumbnail: null,
-          },
-        ],
-      },
-    });
-    vi.mocked(extractMedia).mockResolvedValueOnce(VIDEO);
-    await openCapture();
-    await fetchUrl(user, "https://video.example/playlist?list=1");
-
-    expect(await screen.findByText(/Playlist · 2 items/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Open Sintel" }));
-    expect(extractMedia).toHaveBeenLastCalledWith("https://video.example/watch?v=a");
-    expect(await screen.findByRole("heading", { name: "Big Buck Bunny" })).toBeInTheDocument();
-  });
-
   it("opens links sent from the browser extension", async () => {
     const backend = installBackend();
     vi.mocked(extractMedia).mockResolvedValue(VIDEO);

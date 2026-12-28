@@ -15,6 +15,7 @@ import * as commands from "@/lib/ipc/commands";
 import * as events from "@/lib/ipc/events";
 import { resetCaptureStore } from "@/stores/capture-store";
 import { resetDownloadsStore } from "@/stores/downloads-store";
+import { resetPlaylistStore } from "@/stores/playlist-store";
 
 export function makeTask(overrides: Partial<Record<string, unknown>> = {}): DownloadTask {
   return {
@@ -58,6 +59,7 @@ export function installBackend(
   const unlisten = () => undefined;
   resetDownloadsStore();
   resetCaptureStore();
+  resetPlaylistStore();
 
   vi.mocked(events.onTaskChanged).mockImplementation((h) => {
     handlers.task = h;
@@ -83,6 +85,14 @@ export function installBackend(
   });
   vi.mocked(commands.getMediaHealth).mockResolvedValue({ state: "running", version: "2026.12.12" });
 
+  vi.mocked(commands.listPlaylists).mockResolvedValue([]);
+  vi.mocked(commands.getPlaylistDefaults).mockResolvedValue({
+    profile: "best",
+    nameTemplate: "{index} - {title}",
+    subfolder: true,
+    skipExisting: true,
+    subtitles: [],
+  });
   vi.mocked(commands.listDownloads).mockResolvedValue(options.tasks ?? []);
   vi.mocked(commands.getEngineHealth).mockResolvedValue(
     options.health ?? { state: "running", version: "1.37.0" },

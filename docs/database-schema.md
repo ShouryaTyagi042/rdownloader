@@ -70,12 +70,22 @@ resubmitted"). Indexed on `(download_id, at)`. Written in the same transaction a
 - `media_metadata` (one row per media download, `ON DELETE CASCADE`): `title`, `duration_ms`, `width`, `height`, `vcodec`, `acodec`, `extractor`, `thumbnail_url`, `content_hash` (filled in Phase 6), `updated_at`. Indexed on `content_hash`.
 - `download_engine_refs.engine` is now `aria2` or `ytdlp`, and every manager operation routes by it.
 
+### Migration 0005: playlists
+
+- `playlists`: `id`, `source_url` (`UNIQUE`; a re-import refreshes the row), `title`, `extractor`, `thumbnail`, `entry_count`, `created_at`, `updated_at`. Indexed on `updated_at` (recent list).
+- `playlist_items`, keyed by `(playlist_id, entry_id)` and `ON DELETE CASCADE` from the playlist:
+  - `position` (≥ 1), `url`, `title`, `duration_ms`, `thumbnail_url`;
+  - `selected` (0/1, default 1);
+  - `download_id` (FK to `downloads`, `ON DELETE SET NULL`);
+  - `skip_reason` (`alreadyDownloaded` / `inProgress` / `duplicate`).
+  - Indexed on `(playlist_id, position)` and `download_id`.
+- `idx_download_sources_url` on `download_sources(url)` speeds up the duplicate check.
+- Playlist batch defaults are stored as JSON under the `playlist.defaults` key in `settings`.
+
 ## Planned tables
 
 | Table            | Phase | Purpose                                                                                      |
 | ---------------- | ----- | -------------------------------------------------------------------------------------------- |
 | `media_metadata` | 4/6   | ffprobe / yt-dlp metadata: title, duration, dimensions, codecs, thumbnail path, content hash |
-| `playlists`      | 5     | playlist header                                                                              |
-| `playlist_items` | 5     | entries and their selection and download state                                               |
 
-Planned indexes: `playlist_items(playlist_id, position)`, `media_metadata(content_hash)`.
+`media_metadata` gains ffprobe columns and local thumbnail paths in Phase 6.

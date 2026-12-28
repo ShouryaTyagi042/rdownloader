@@ -1052,3 +1052,330 @@ async fn media_needs_a_media_engine_and_extraction_needs_an_extractor() {
         Err(CoreError::Validation(_))
     ));
 }
+
+// ── playlists ────────────────────────────────────────────────────────────
+
+struct PlaylistExtractor;
+
+#[async_trait]
+impl crate::media::MediaExtractor for PlaylistExtractor {
+    async fn extract(
+        &self,
+        url: &url::Url,
+    ) -> Result<crate::media::MediaExtractionResult, crate::media::ExtractionError> {
+        let entries = (1..=4)
+            .map(|i| crate::media::PlaylistEntry {
+                id: format!("e{i}"),
+                url: format!("https://video.example/watch?v={i}"),
+                title: Some(format!("Episode {i}: Part/One")),
+                duration: Some(60.0 * f64::from(i)),
+                thumbnail: None,
+            })
+            .collect();
+        Ok(crate::media::MediaExtractionResult {
+            title: "Course".into(),
+            thumbnail: None,
+            duration: None,
+            webpage_url: url.to_string(),
+            extractor: "Example".into(),
+            uploader: None,
+            formats: vec![],
+            subtitles: vec![],
+            playlist: Some(crate::media::PlaylistInfo {
+                title: "Rust Course".into(),
+                count: 4,
+                entries,
+            }),
+        })
+    }
+}
+
+async fn playlist_harness() -> (
+    Harness,
+    Arc<RecordingEngine>,
+    DownloadManager,
+    crate::playlist::PlaylistView,
+) {
+    let (h, media, manager) = two_engines().await;
+    manager.set_extractor(Arc::new(PlaylistExtractor));
+    let view = manager
+        .import_playlist("https://video.example/playlist?list=rust", false)
+        .await
+        .unwrap();
+    (h, media, manager, view)
+}
+
+fn batch(id: &str) -> crate::playlist::PlaylistDownloadRequest {
+    crate::playlist::PlaylistDownloadRequest {
+        playlist_id: id.into(),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn importing_stores_entries_in_order_and_is_idempotent() {
+    let (_h, _media, manager, view) = playlist_harness().await;
+    assert_eq!(view.title, "Rust Course");
+    assert_eq!(
+        view.items
+            .iter()
+            .map(|i| i.entry_id.as_str())
+            .collect::<Vec<_>>(),
+        ["e1", "e2", "e3", "e4"]
+    );
+    assert_eq!(view.items[2].duration, Some(180.0));
+
+    let again = manager
+        .import_playlist("https://video.example/playlist?list=rust", false)
+        .await
+        .unwrap();
+    assert_eq!(again.id, view.id, "same URL refreshes the same playlist");
+    assert_eq!(manager.playlists().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn non_playlists_are_rejected_on_import() {
+    let (_h, _media, manager) = two_engines().await;
+    manager.set_extractor(Arc::new(SingleVideoExtractor));
+    assert!(matches!(
+        manager
+            .import_playlist("https://video.example/watch?v=1", false)
+            .await,
+        Err(CoreError::NotAPlaylist)
+    ));
+}
+
+struct SingleVideoExtractor;
+
+#[async_trait]
+impl crate::media::MediaExtractor for SingleVideoExtractor {
+    async fn extract(
+        &self,
+        url: &url::Url,
+    ) -> Result<crate::media::MediaExtractionResult, crate::media::ExtractionError> {
+        Ok(crate::media::MediaExtractionResult {
+            title: "One".into(),
+            thumbnail: None,
+            duration: None,
+            webpage_url: url.to_string(),
+            extractor: "Example".into(),
+            uploader: None,
+            formats: vec![],
+            subtitles: vec![],
+            playlist: None,
+        })
+    }
+}
+
+#[tokio::test]
+async fn downloads_selected_entries_with_rendered_names_and_profile() {
+    let (h, media, manager, view) = playlist_harness().await;
+    let mut request = batch(&view.id);
+    request.entry_ids = Some(vec!["e2".into(), "e4".into()]);
+    request.profile = Some(crate::playlist::QualityProfile::AudioMp3);
+
+    let result = manager.download_playlist(request).await.unwrap();
+
+    assert_eq!(
+        result
+            .queued
+            .iter()
+            .map(|q| q.entry_id.as_str())
+            .collect::<Vec<_>>(),
+        ["e2", "e4"]
+    );
+    let adds = media.adds();
+    assert_eq!(
+        adds[0].filename.as_deref(),
+        Some("02 - Episode 2_ Part_One")
+    );
+    assert_eq!(
+        adds[0].media.as_ref().unwrap().audio_format,
+        Some(crate::media::AudioFormat::Mp3)
+    );
+    // Default: a subfolder named after the playlist.
+    assert_eq!(adds[0].destination_dir, h.downloads.join("Rust Course"));
+    assert!(h.downloads.join("Rust Course").is_dir());
+
+    let stored = manager.playlist(&view.id).await.unwrap();
+    let selected: Vec<_> = stored
+        .items
+        .iter()
+        .filter(|i| i.selected)
+        .map(|i| i.entry_id.as_str())
+        .collect();
+    assert_eq!(selected, ["e2", "e4"]);
+    assert_eq!(
+        stored.items[1].download_id,
+        Some(result.queued[0].download_id)
+    );
+    let task = manager.get(result.queued[0].download_id).await.unwrap();
+    assert_eq!(task.origin, crate::download::DownloadOrigin::Playlist);
+    assert_eq!(task.title.as_deref(), Some("Episode 2: Part/One"));
+}
+
+#[tokio::test]
+async fn skips_entries_in_progress_or_already_downloaded() {
+    let (h, media, manager, view) = playlist_harness().await;
+    let first = manager.download_playlist(batch(&view.id)).await.unwrap();
+    assert_eq!(first.queued.len(), 4);
+
+    // e1 finished (file exists); e2..e4 still queued.
+    let done = first.queued[0].download_id;
+    let engine_ref = media.adds()[0].engine_ref.clone();
+    let file = h.downloads.join("Rust Course").join("01.mp4");
+    std::fs::write(&file, b"x").unwrap();
+    let mut snap = snapshot(&engine_ref, EngineTaskState::Complete, 1, 1);
+    snap.file_path = Some(file);
+    media.set_snapshot(&engine_ref, snap);
+    manager
+        .handle_engine_event_from(
+            EngineKind::YtDlp,
+            EngineEvent::Task {
+                engine_ref,
+                event: EngineTaskEvent::Completed,
+            },
+        )
+        .await;
+    assert!(matches!(
+        manager.get(done).await.unwrap().state,
+        DownloadState::Completed { .. }
+    ));
+
+    let second = manager.download_playlist(batch(&view.id)).await.unwrap();
+    assert_eq!(second.queued, Vec::new());
+    let reasons: Vec<_> = second
+        .skipped
+        .iter()
+        .map(|s| (s.entry_id.as_str(), s.reason))
+        .collect();
+    assert_eq!(
+        reasons[0],
+        ("e1", crate::playlist::SkipReason::AlreadyDownloaded)
+    );
+    assert!(
+        reasons[1..]
+            .iter()
+            .all(|(_, r)| *r == crate::playlist::SkipReason::InProgress)
+    );
+    assert_eq!(media.adds().len(), 4, "nothing re-queued");
+
+    // With skipping off, everything is queued again.
+    let mut again = batch(&view.id);
+    again.skip_existing = Some(false);
+    assert_eq!(
+        manager.download_playlist(again).await.unwrap().queued.len(),
+        4
+    );
+}
+
+#[tokio::test]
+async fn skips_media_already_downloaded_through_another_link() {
+    let (h, media, manager, view) = playlist_harness().await;
+    let single = manager
+        .add(media_request("https://video.example/watch?v=3"))
+        .await
+        .unwrap();
+    let engine_ref = media.adds()[0].engine_ref.clone();
+    let file = h.downloads.join("single.mp4");
+    std::fs::write(&file, b"x").unwrap();
+    let mut snap = snapshot(&engine_ref, EngineTaskState::Complete, 1, 1);
+    snap.file_path = Some(file);
+    media.set_snapshot(&engine_ref, snap);
+    manager
+        .handle_engine_event_from(
+            EngineKind::YtDlp,
+            EngineEvent::Task {
+                engine_ref,
+                event: EngineTaskEvent::Completed,
+            },
+        )
+        .await;
+    let _ = single;
+
+    let result = manager.download_playlist(batch(&view.id)).await.unwrap();
+    assert_eq!(result.queued.len(), 3);
+    assert_eq!(
+        result.skipped,
+        [crate::playlist::SkippedEntry {
+            entry_id: "e3".into(),
+            reason: crate::playlist::SkipReason::Duplicate
+        }]
+    );
+}
+
+#[tokio::test]
+async fn one_failing_entry_does_not_stop_the_batch() {
+    let (_h, media, manager, view) = playlist_harness().await;
+    // The second add attempt fails validation-free in the engine.
+    *media.next_add_error.lock().unwrap() = None;
+    let mut request = batch(&view.id);
+    request.destination_dir = Some("/definitely/not/a/folder".into());
+    request.subfolder = Some(false);
+    let result = manager.download_playlist(request).await.unwrap();
+    assert_eq!(result.failed.len(), 4, "every entry reports its own error");
+    assert!(result.failed[0].message.contains("destination"));
+
+    let ok = manager.download_playlist(batch(&view.id)).await.unwrap();
+    assert_eq!(ok.queued.len(), 4);
+}
+
+#[tokio::test]
+async fn invalid_templates_and_defaults_are_rejected() {
+    let (_h, _media, manager, view) = playlist_harness().await;
+    let mut request = batch(&view.id);
+    request.name_template = Some("../{title}".into());
+    assert!(matches!(
+        manager.download_playlist(request).await,
+        Err(CoreError::Validation(_))
+    ));
+
+    let defaults = crate::playlist::PlaylistDefaults {
+        name_template: "{title} ({index})".into(),
+        ..Default::default()
+    };
+    manager
+        .update_playlist_defaults(defaults.clone())
+        .await
+        .unwrap();
+    assert_eq!(manager.playlist_defaults().await.unwrap(), defaults);
+    let bad = crate::playlist::PlaylistDefaults {
+        name_template: "same".into(),
+        ..Default::default()
+    };
+    assert!(manager.update_playlist_defaults(bad).await.is_err());
+    assert!(matches!(
+        manager.playlist("nope").await,
+        Err(CoreError::PlaylistNotFound(_))
+    ));
+}
+
+struct CountingExtractor(std::sync::atomic::AtomicUsize);
+
+#[async_trait]
+impl crate::media::MediaExtractor for CountingExtractor {
+    async fn extract(
+        &self,
+        url: &url::Url,
+    ) -> Result<crate::media::MediaExtractionResult, crate::media::ExtractionError> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        PlaylistExtractor.extract(url).await
+    }
+}
+
+#[tokio::test]
+async fn importing_a_just_fetched_playlist_reuses_the_extraction() {
+    let (_h, _media, manager) = two_engines().await;
+    let counter = Arc::new(CountingExtractor(std::sync::atomic::AtomicUsize::new(0)));
+    manager.set_extractor(counter.clone());
+    let url = "https://video.example/playlist?list=rust";
+    manager.extract(url).await.unwrap();
+    manager.import_playlist(url, false).await.unwrap();
+    assert_eq!(counter.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+    manager.import_playlist(url, true).await.unwrap();
+    assert_eq!(
+        counter.0.load(std::sync::atomic::Ordering::SeqCst),
+        2,
+        "refresh re-reads"
+    );
+}

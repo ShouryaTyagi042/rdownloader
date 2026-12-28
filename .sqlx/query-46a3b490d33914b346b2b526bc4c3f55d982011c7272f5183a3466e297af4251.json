@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO playlists (id, source_url, title, extractor, thumbnail, entry_count, created_at, updated_at)\n              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)\n              ON CONFLICT(source_url) DO UPDATE SET\n                title = excluded.title, extractor = excluded.extractor,\n                thumbnail = COALESCE(excluded.thumbnail, playlists.thumbnail),\n                entry_count = excluded.entry_count, updated_at = excluded.updated_at\n              RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "playlists",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "46a3b490d33914b346b2b526bc4c3f55d982011c7272f5183a3466e297af4251"
+}

@@ -11,7 +11,12 @@ import type {
   DownloadTask,
   EngineHealth,
   EngineSettings,
+  PlaylistDefaults,
+  PlaylistDownloadRequest,
+  PlaylistDownloadResult,
+  PlaylistView,
   ProgressEvent,
+  SkipReason,
 } from "@rdownloader/shared";
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
@@ -33,6 +38,80 @@ const health: EngineHealth = { state: "running", version: "1.37.0 (e2e fake)" };
 const tasks = new Map<string, DownloadTask>();
 const calls: { cmd: string; args: Args }[] = [];
 let seq = 0;
+const playlists = new Map<string, PlaylistView>();
+let playlistDefaults: PlaylistDefaults = {
+  profile: "best",
+  nameTemplate: "{index} - {title}",
+  subfolder: true,
+  skipExisting: true,
+  subtitles: [],
+};
+const PLAYLIST_TITLES = ["Sintel", "Tears of Steel", "Cosmos Laundromat"];
+
+function playlistFor(url: string): PlaylistView {
+  const existing = [...playlists.values()].find((p) => p.sourceUrl === url);
+  if (existing) return existing;
+  const view: PlaylistView = {
+    id: `pl-${String(playlists.size + 1)}`,
+    sourceUrl: url,
+    title: "Open Movies",
+    extractor: "Example",
+    thumbnail: null,
+    entryCount: PLAYLIST_TITLES.length,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    items: PLAYLIST_TITLES.map((title, i) => ({
+      entryId: `m${String(i + 1)}`,
+      position: i + 1,
+      url: `https://video.example/watch?v=m${String(i + 1)}`,
+      title,
+      duration: 600 + i * 60,
+      thumbnail: null,
+      selected: true,
+      downloadId: null,
+      skipReason: null,
+    })),
+  };
+  playlists.set(view.id, view);
+  return view;
+}
+
+/** Simplified mirror of `DownloadManager::download_playlist`. */
+function downloadPlaylist(req: PlaylistDownloadRequest): PlaylistDownloadResult {
+  const view = playlists.get(req.playlistId);
+  if (!view) fail("NOT_FOUND", `playlist ${req.playlistId} does not exist`);
+  const chosen = new Set(req.entryIds ?? view.items.map((i) => i.entryId));
+  const result: PlaylistDownloadResult = { queued: [], skipped: [], failed: [] };
+  const template = req.nameTemplate ?? playlistDefaults.nameTemplate;
+  const items = view.items.map((item) => {
+    const next = { ...item, selected: chosen.has(item.entryId) };
+    if (!next.selected) return next;
+    const linked = item.downloadId ? tasks.get(item.downloadId) : undefined;
+    if ((req.skipExisting ?? true) && linked) {
+      const reason: SkipReason = linked.status === "completed" ? "alreadyDownloaded" : "inProgress";
+      result.skipped.push({ entryId: item.entryId, reason });
+      return { ...next, skipReason: reason };
+    }
+    const name = template
+      .replaceAll("{index}", String(item.position).padStart(2, "0"))
+      .replaceAll("{title}", item.title ?? item.entryId)
+      .replaceAll("{id}", item.entryId)
+      .replaceAll("{playlist}", view.title);
+    const task = add({
+      url: item.url,
+      filename: name,
+      destinationDir: `/Users/e2e/Downloads/${view.title}`,
+      media: { format: "bv*+ba/b", subtitles: [] },
+      mediaInfo: { title: item.title ?? item.entryId, extractor: "Example" },
+      origin: "playlist",
+      queuePosition: "back",
+    });
+    result.queued.push({ entryId: item.entryId, downloadId: task.id });
+    return { ...next, downloadId: task.id, skipReason: null };
+  });
+  playlists.set(view.id, { ...view, items, updatedAt: new Date().toISOString() });
+  return result;
+}
 
 function fail(code: string, message: string): never {
   // The real backend rejects with this shape; `toIpcError` understands it.
@@ -189,6 +268,19 @@ function handle(cmd: string, args: Args): unknown {
         // Same shape as the backend's EXTRACTION error.
         fail("EXTRACTION", "This site or link isn't supported for media extraction.");
       }
+      if (url.includes("list=")) {
+        return {
+          title: "Open Movies",
+          thumbnail: null,
+          duration: null,
+          webpageUrl: url,
+          extractor: "Example",
+          uploader: null,
+          formats: [],
+          subtitles: [],
+          playlist: { title: "Open Movies", count: 3, entries: [] },
+        };
+      }
       return {
         title: "Sintel",
         thumbnail: null,
@@ -230,6 +322,30 @@ function handle(cmd: string, args: Args): unknown {
         playlist: null,
       };
     }
+    case "import_playlist":
+      return playlistFor(String(args.url));
+    case "get_playlist": {
+      const view = playlists.get(String(args.id));
+      if (!view) fail("NOT_FOUND", `playlist ${String(args.id)} does not exist`);
+      return view;
+    }
+    case "list_playlists":
+      return [...playlists.values()].map((p) => ({
+        id: p.id,
+        title: p.title,
+        sourceUrl: p.sourceUrl,
+        thumbnail: p.thumbnail,
+        entryCount: p.entryCount,
+        queuedCount: p.items.filter((i) => i.downloadId).length,
+        updatedAt: p.updatedAt,
+      }));
+    case "download_playlist":
+      return downloadPlaylist(args.request as PlaylistDownloadRequest);
+    case "get_playlist_defaults":
+      return playlistDefaults;
+    case "update_playlist_defaults":
+      playlistDefaults = args.defaults as PlaylistDefaults;
+      return playlistDefaults;
     case "plugin:dialog|open":
       return "/Users/e2e/Picked Folder";
     default:

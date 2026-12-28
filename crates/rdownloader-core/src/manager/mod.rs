@@ -7,6 +7,7 @@
 
 mod engine_events;
 mod files;
+mod playlists;
 mod queue;
 mod recovery;
 #[cfg(test)]
@@ -63,13 +64,20 @@ pub struct DownloadManager {
     inner: Arc<Inner>,
 }
 
+const RECENT_PLAYLIST_TTL: std::time::Duration = std::time::Duration::from_secs(600);
+const RECENT_PLAYLIST_CAP: usize = 4;
+
 struct Inner {
     repo: DownloadRepository,
+    playlists: crate::playlist_repo::PlaylistRepository,
     settings: SettingsRepository,
     /// Download engines; the first handles plain files, others by kind.
     engines: Vec<Arc<dyn DownloadEngine>>,
     /// Reads media pages (yt-dlp). Optional: the app works without it.
     extractor: std::sync::OnceLock<Arc<dyn MediaExtractor>>,
+    /// Recent playlist extractions, so importing a playlist the user just
+    /// fetched doesn't read the page a second time.
+    recent_playlists: Mutex<Vec<(String, std::time::Instant, MediaExtractionResult)>>,
     /// The OS Downloads folder, used when settings don't name one.
     os_download_dir: PathBuf,
     events: broadcast::Sender<ManagerEvent>,
@@ -110,9 +118,11 @@ impl DownloadManager {
         Self {
             inner: Arc::new(Inner {
                 repo: DownloadRepository::new(db.clone()),
+                playlists: crate::playlist_repo::PlaylistRepository::new(db.clone()),
                 settings: SettingsRepository::new(db),
                 engines,
                 extractor: std::sync::OnceLock::new(),
+                recent_playlists: Mutex::new(Vec::new()),
                 os_download_dir,
                 events,
                 live: Mutex::new(HashMap::new()),
@@ -154,7 +164,27 @@ impl DownloadManager {
                 "Media extraction isn't available: yt-dlp wasn't found.",
             ))
         })?;
-        extractor.extract(&url).await.map_err(CoreError::Extraction)
+        let result = extractor
+            .extract(&url)
+            .await
+            .map_err(CoreError::Extraction)?;
+        if result.playlist.is_some() {
+            let mut recent = lock(&self.inner.recent_playlists);
+            recent.retain(|(u, at, _)| u != url.as_str() && at.elapsed() < RECENT_PLAYLIST_TTL);
+            if recent.len() >= RECENT_PLAYLIST_CAP {
+                recent.remove(0);
+            }
+            recent.push((url.to_string(), std::time::Instant::now(), result.clone()));
+        }
+        Ok(result)
+    }
+
+    /// A playlist extraction from the last few minutes, if any.
+    fn recent_playlist(&self, url: &url::Url) -> Option<MediaExtractionResult> {
+        lock(&self.inner.recent_playlists)
+            .iter()
+            .find(|(u, at, _)| u == url.as_str() && at.elapsed() < RECENT_PLAYLIST_TTL)
+            .map(|(_, _, r)| r.clone())
     }
 
     /// Health of the media (yt-dlp) engine, if configured.

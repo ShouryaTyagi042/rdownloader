@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE playlist_items SET download_id = ?3, skip_reason = NULL WHERE playlist_id = ?1 AND entry_id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "69a48b129b1672bde61817ac4b9e7450d6077dcf3cd3bfd9268636c2f4eaea63"
+}

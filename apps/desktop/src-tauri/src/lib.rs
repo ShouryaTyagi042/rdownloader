@@ -52,6 +52,12 @@ pub fn run() {
             commands::reveal_download,
             commands::extract_media,
             commands::media_health,
+            commands::import_playlist,
+            commands::list_playlists,
+            commands::get_playlist,
+            commands::download_playlist,
+            commands::get_playlist_defaults,
+            commands::update_playlist_defaults,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build the RDownloader application");

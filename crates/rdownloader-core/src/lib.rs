@@ -12,6 +12,8 @@ pub mod error;
 pub mod ipc;
 pub mod manager;
 pub mod media;
+pub mod playlist;
+pub mod playlist_repo;
 pub mod repository;
 pub mod settings;
 pub mod task;

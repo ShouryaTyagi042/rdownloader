@@ -4,12 +4,11 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
-  ListVideo,
   Loader2,
   Pause,
   Search,
 } from "lucide-react";
-import { useId, useState, type SubmitEvent } from "react";
+import { useEffect, useId, useState, type SubmitEvent } from "react";
 
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { Button } from "@/components/ui/button";
@@ -17,6 +16,7 @@ import { formatDuration } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useCaptureStore } from "@/stores/capture-store";
 import { useNavigationStore } from "@/stores/navigation-store";
+import { usePlaylistStore } from "@/stores/playlist-store";
 
 import {
   AUDIO_OPTIONS,
@@ -25,6 +25,7 @@ import {
   qualityOptions,
   splitSubtitles,
 } from "./capture-model";
+import { PlaylistPanel, RecentPlaylists } from "./PlaylistPanel";
 
 export function CaptureScreen() {
   const extraction = useCaptureStore((s) => s.extraction);
@@ -33,6 +34,11 @@ export function CaptureScreen() {
   const [url, setUrl] = useState(extraction.status === "idle" ? "" : extraction.url);
   const inputId = useId();
   const loading = extraction.status === "loading";
+  const playlistOpen = usePlaylistStore((s) => s.load.status !== "idle");
+
+  useEffect(() => {
+    void usePlaylistStore.getState().loadRecent();
+  }, []);
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -77,12 +83,15 @@ export function CaptureScreen() {
           </Button>
         </form>
 
-        {extraction.status === "idle" ? (
+        {playlistOpen ? <PlaylistPanel /> : null}
+
+        {extraction.status === "idle" && !playlistOpen ? (
           <p className="text-sm text-muted-foreground">
             Works with direct media links and the sites yt-dlp supports. You can also send a page
             from the browser extension. Protected (DRM) and sign-in-only media aren’t downloaded.
           </p>
         ) : null}
+        {extraction.status === "idle" && !playlistOpen ? <RecentPlaylists /> : null}
 
         {loading ? (
           <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -91,7 +100,7 @@ export function CaptureScreen() {
           </p>
         ) : null}
 
-        {extraction.status === "error" ? (
+        {extraction.status === "error" && !playlistOpen ? (
           <div role="alert" className="space-y-1 rounded-md bg-destructive/10 px-4 py-3 text-sm">
             <p className="flex items-start gap-2 text-destructive">
               <AlertCircle aria-hidden className="mt-0.5 size-4 shrink-0" />
@@ -103,18 +112,8 @@ export function CaptureScreen() {
           </div>
         ) : null}
 
-        {extraction.status === "ready" ? (
-          extraction.result.playlist ? (
-            <Playlist
-              result={extraction.result}
-              onOpen={(u) => {
-                setUrl(u);
-                void fetchMedia(u);
-              }}
-            />
-          ) : (
-            <MediaChoice result={extraction.result} />
-          )
+        {extraction.status === "ready" && !extraction.result.playlist && !playlistOpen ? (
+          <MediaChoice result={extraction.result} />
         ) : null}
       </div>
     </>
@@ -310,49 +309,5 @@ function SubtitleBox({
       />
       {label}
     </label>
-  );
-}
-
-function Playlist({
-  result,
-  onOpen,
-}: {
-  result: MediaExtractionResult;
-  onOpen: (url: string) => void;
-}) {
-  const playlist = result.playlist;
-  if (!playlist) return null;
-  return (
-    <section aria-label="Playlist" className="space-y-3">
-      <Preview result={result} />
-      <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <ListVideo aria-hidden className="size-4" />
-        Playlist · {playlist.count} items. Open an item to choose its format. Downloading a whole
-        playlist comes in the next version.
-      </p>
-      <ol className="divide-y divide-border/60 rounded-md border">
-        {playlist.entries.map((entry, index) => (
-          <li key={entry.id} className="flex items-center gap-3 px-3 py-2 text-sm">
-            <span className="w-6 text-right text-muted-foreground tabular-nums">{index + 1}</span>
-            <span className="min-w-0 flex-1 truncate">{entry.title ?? entry.url}</span>
-            {entry.duration !== null ? (
-              <span className="text-muted-foreground tabular-nums">
-                {formatDuration(entry.duration)}
-              </span>
-            ) : null}
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label={`Open ${entry.title ?? entry.url}`}
-              onClick={() => {
-                onOpen(entry.url);
-              }}
-            >
-              Open
-            </Button>
-          </li>
-        ))}
-      </ol>
-    </section>
   );
 }

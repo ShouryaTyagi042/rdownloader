@@ -11,6 +11,23 @@ use crate::progress::{PATH_PREFIX, POSTPROCESS_PREFIX, PROGRESS_PREFIX};
 /// Output file name when the request doesn't set one (title limited to 200 bytes).
 pub const DEFAULT_TEMPLATE: &str = "%(title).200B [%(id)s].%(ext)s";
 
+const MEDIA_EXTENSIONS: &[&str] = &[
+    "mp4", "mkv", "webm", "mov", "m4v", "mp3", "m4a", "opus", "ogg", "flac", "wav", "aac",
+];
+
+/// `talk.mp4` → `talk`, but `Episode 1.5` stays whole.
+fn strip_media_extension(name: &str) -> &str {
+    match name.rsplit_once('.') {
+        Some((stem, ext))
+            if !stem.is_empty()
+                && MEDIA_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()) =>
+        {
+            stem
+        }
+        _ => name,
+    }
+}
+
 /// Flags shared by extraction and downloads.
 fn common() -> Vec<OsString> {
     [
@@ -69,13 +86,8 @@ pub fn download_args(
 
     let template = request.filename.as_deref().map_or_else(
         || DEFAULT_TEMPLATE.to_owned(),
-        // A chosen name keeps its stem; yt-dlp adds the real extension.
-        |name| {
-            let stem = Path::new(name)
-                .file_stem()
-                .map_or_else(|| name.to_owned(), |s| s.to_string_lossy().into_owned());
-            format!("{}.%(ext)s", stem.replace('%', "%%"))
-        },
+        // yt-dlp adds the real extension; a media extension the user typed is dropped.
+        |name| format!("{}.%(ext)s", strip_media_extension(name).replace('%', "%%")),
     );
     a.push("-o".into());
     a.push(template.into());
@@ -249,5 +261,16 @@ mod tests {
             value_after(&args, "-o").as_deref(),
             Some("100%% talk.%(ext)s")
         );
+    }
+
+    #[test]
+    fn only_media_extensions_are_stripped_from_chosen_names() {
+        assert_eq!(strip_media_extension("talk.MP4"), "talk");
+        assert_eq!(
+            strip_media_extension("01 - Episode 1.5"),
+            "01 - Episode 1.5"
+        );
+        assert_eq!(strip_media_extension("v2.0 release"), "v2.0 release");
+        assert_eq!(strip_media_extension(".mp3"), ".mp3");
     }
 }

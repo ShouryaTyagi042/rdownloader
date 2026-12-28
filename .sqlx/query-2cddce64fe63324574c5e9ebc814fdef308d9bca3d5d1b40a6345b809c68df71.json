@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT d.id AS \"id!\", d.status, d.file_path FROM downloads d\n              JOIN download_sources s ON s.download_id = d.id\n              WHERE s.url = ?1 AND d.removed_at IS NULL AND d.status NOT IN ('cancelled', 'failed')\n              ORDER BY d.status = 'completed' DESC, d.created_at DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "status",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "file_path",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "file_path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "2cddce64fe63324574c5e9ebc814fdef308d9bca3d5d1b40a6345b809c68df71"
+}

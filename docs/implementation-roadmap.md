@@ -11,8 +11,8 @@ verification.
 | 2     | Desktop application UI              | full Downloads/Settings experience on the Phase 1 engine                              | ✅ done 2026-12-28 |
 | 3     | Chrome extension + Native Messaging | extension sends downloads to the app and tracks progress                              | ✅ done 2026-12-28 |
 | 4     | Media extraction (yt-dlp)           | format/quality/subtitle selection, FFmpeg merging                                     | ✅ done 2026-12-28 |
-| 5     | Playlists and batch                 | playlist selection, skip duplicates, playlist progress                                | next               |
-| 6     | Media library and processing        | ffprobe metadata, thumbnails, categories, search                                      |                    |
+| 5     | Playlists and batch                 | playlist selection, skip duplicates, playlist progress                                | ✅ done 2026-12-28 |
+| 6     | Media library and processing        | ffprobe metadata, thumbnails, categories, search                                      | next               |
 | 7     | Smart download management           | rules, scheduling, backoff, disk-space and network handling                           |                    |
 | 8     | Production hardening and release    | security audit, packaging, signing, Windows                                           |                    |
 
@@ -37,7 +37,12 @@ See [`implementation-status.md`](implementation-status.md) and
 See [`implementation-status.md`](implementation-status.md) and
 [ADR 0009](adr/0009-ytdlp-engine-and-multi-engine-manager.md).
 
-## Phase 5 scope (next): playlists and batch downloading
+## Phase 5 (done)
+
+See [`implementation-status.md`](implementation-status.md) and
+[ADR 0010](adr/0010-playlists-and-naming-templates.md). The original scope, kept for reference:
+
+### Phase 5 scope: playlists and batch downloading
 
 - Persist `playlists` and `playlist_items` (migration 0005), and link items to downloads.
 - Playlist screen: entries with thumbnails, titles and durations; select individual entries, select all or none; download selected or the whole playlist.
@@ -46,3 +51,11 @@ See [`implementation-status.md`](implementation-status.md) and
 - Naming templates, from a validated set of yt-dlp fields and checked against path traversal.
 - Playlist-level progress (completed / failed / remaining). A failed item never fails the playlist.
 - Extension: send playlist pages; the app opens them in the playlist view.
+
+## Phase 6 scope (next): media library and processing
+
+- Probe finished files with ffprobe (duration, dimensions, codecs, bitrate) into `media_metadata`.
+- Local thumbnails (from the site or generated with FFmpeg), stored in the app data folder.
+- Content hashing (`media_metadata.content_hash`) for true duplicate detection.
+- A Library screen: grid and list views, categories (video, audio, other), search, sort and filters.
+- Open, reveal, and remove from library (optionally delete the file), with missing-file detection.

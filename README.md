@@ -4,8 +4,8 @@ A local-first, media-first download manager for macOS (Windows later): a Tauri 2
 Rust core, aria2 for general downloads, yt-dlp + FFmpeg for media, and a Chrome extension that talks
 to the app over Native Messaging. No cloud backend.
 
-> **Status:** Phase 4 complete: paste a media page (or send it from the extension), pick quality,
-> audio-only or subtitles, and download through yt-dlp with FFmpeg merging. See
+> **Status:** Phase 5 complete: media pages and whole playlists. Pick entries, a quality and a
+> naming template, and RDownloader queues them, skipping what you already have. See
 > [`docs/implementation-status.md`](docs/implementation-status.md).
 
 ## Prerequisites

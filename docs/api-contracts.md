@@ -62,6 +62,21 @@ type AppInfo = {
   - `playlist?`: `title`, `count`, `entries[]` with `id`, `url`, `title`, `duration`, `thumbnail`.
 - `IpcError.reason` (only for `EXTRACTION`): `unsupported`, `loginRequired`, `geoRestricted`, `drm`, `live`, `network`, `extractorOutdated`, `unavailable`, `timeout`, `toolMissing`, `failed`.
 
+### Playlists (Phase 5)
+
+- `PlaylistView`: `id`, `sourceUrl`, `title`, `extractor`, `thumbnail`, `entryCount`, `createdAt`, `updatedAt`, `items[]`.
+  - Each item (`PlaylistItemView`) has `entryId`, `position`, `url`, `title`, `duration`, `thumbnail`, `selected`, `downloadId`, `skipReason`.
+- `PlaylistSummary`: `id`, `title`, `sourceUrl`, `thumbnail`, `entryCount`, `queuedCount`, `updatedAt`.
+- `QualityProfile`: `best`, `max2160`, `max1080`, `max720`, `max480`, `audioOriginal`, `audioMp3`, `audioM4a`.
+- `PlaylistDefaults`: `profile`, `nameTemplate`, `subfolder`, `skipExisting`, `subtitles[]`.
+- `PlaylistDownloadRequest`: `playlistId` plus optional `entryIds` (omitted means all), `profile`, `nameTemplate`, `subfolder`, `skipExisting`, `subtitles`, `destinationDir`. Omitted fields fall back to the defaults.
+- `PlaylistDownloadResult` has three lists:
+  - `queued[]`: `{entryId, downloadId}`;
+  - `skipped[]`: `{entryId, reason}`;
+  - `failed[]`: `{entryId, message}`.
+- Name templates use only `{index}`, `{title}`, `{id}` and `{playlist}`. `/`, `\`, `..` and control characters are rejected (`VALIDATION`), and templates need a per-entry placeholder.
+- Errors: `NOT_FOUND` for an unknown playlist; `VALIDATION` for a URL that isn't a playlist.
+
 ### Task lifecycle
 
 Allowed transitions (enforced by `TaskStatus::can_transition_to`; anything else is
@@ -100,6 +115,11 @@ message}`; `completed` → `completedAt`. See `packages/shared/src/generated/` f
 | `global_stats`                                                              | —                                 | `GlobalStats`                   | 1     |
 | `get_engine_settings`                                                       | —                                 | `EngineSettings`                | 1     |
 | `update_engine_settings`                                                    | `{ settings: EngineSettings }`    | `EngineSettings`                | 1     |
+| `import_playlist`                                                           | `{ url, refresh? }`               | `PlaylistView`                  | 5     |
+| `list_playlists`                                                            | —                                 | `PlaylistSummary[]`             | 5     |
+| `get_playlist`                                                              | `{ id }`                          | `PlaylistView`                  | 5     |
+| `download_playlist`                                                         | `{ request }`                     | `PlaylistDownloadResult`        | 5     |
+| `get_playlist_defaults` / `update_playlist_defaults`                        | — / `{ defaults }`                | `PlaylistDefaults`              | 5     |
 
 `AddDownloadRequest`: `url` (http/https only), optional `filename` (a bare name; separators, `..` and
 control characters are rejected), `destinationDir` (an existing absolute folder; defaults to the

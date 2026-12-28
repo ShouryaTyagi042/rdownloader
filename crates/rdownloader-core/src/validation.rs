@@ -36,6 +36,8 @@ pub enum ValidationError {
     Checksum(String),
     #[error("{0}")]
     Media(String),
+    #[error("naming template {0}")]
+    Template(String),
     #[error("a {0} download can't be removed; pause or cancel it first")]
     NotRemovable(&'static str),
     #[error("{field} must be between {min} and {max}")]

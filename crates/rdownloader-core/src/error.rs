@@ -39,6 +39,12 @@ pub enum CoreError {
     #[error("download {0} does not exist")]
     NotFound(DownloadId),
 
+    #[error("playlist {0} does not exist")]
+    PlaylistNotFound(String),
+
+    #[error("this link isn't a playlist")]
+    NotAPlaylist,
+
     #[error(transparent)]
     Engine(#[from] EngineError),
 

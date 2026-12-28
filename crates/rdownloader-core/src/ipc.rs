@@ -86,8 +86,10 @@ impl From<CoreError> for IpcError {
         let code = match &err {
             CoreError::Database(_) | CoreError::Migration(_) => IpcErrorCode::Database,
             CoreError::InvalidTransition(_) => IpcErrorCode::InvalidState,
-            CoreError::Validation(_) => IpcErrorCode::Validation,
-            CoreError::NotFound(_) | CoreError::FileMissing(_) => IpcErrorCode::NotFound,
+            CoreError::Validation(_) | CoreError::NotAPlaylist => IpcErrorCode::Validation,
+            CoreError::NotFound(_) | CoreError::FileMissing(_) | CoreError::PlaylistNotFound(_) => {
+                IpcErrorCode::NotFound
+            }
             CoreError::Engine(EngineError::Unavailable(_)) => IpcErrorCode::EngineUnavailable,
             CoreError::Engine(_) => IpcErrorCode::Engine,
             CoreError::Extraction(_) => IpcErrorCode::Extraction,

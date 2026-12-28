@@ -10,6 +10,11 @@ import {
   type IpcError,
   type IpcErrorCode,
   type MediaExtractionResult,
+  type PlaylistDefaults,
+  type PlaylistDownloadRequest,
+  type PlaylistDownloadResult,
+  type PlaylistSummary,
+  type PlaylistView,
   type QueuePosition,
 } from "@rdownloader/shared";
 import { invoke } from "@tauri-apps/api/core";
@@ -128,4 +133,30 @@ export function extractMedia(url: string): Promise<MediaExtractionResult> {
 
 export function getMediaHealth(): Promise<EngineHealth> {
   return call<EngineHealth>("media_health");
+}
+
+export function importPlaylist(url: string, refresh = false): Promise<PlaylistView> {
+  return call<PlaylistView>("import_playlist", { url, refresh });
+}
+
+export function listPlaylists(): Promise<PlaylistSummary[]> {
+  return call<PlaylistSummary[]>("list_playlists");
+}
+
+export function getPlaylist(id: string): Promise<PlaylistView> {
+  return call<PlaylistView>("get_playlist", { id });
+}
+
+export function downloadPlaylist(
+  request: PlaylistDownloadRequest,
+): Promise<PlaylistDownloadResult> {
+  return call<PlaylistDownloadResult>("download_playlist", { request });
+}
+
+export function getPlaylistDefaults(): Promise<PlaylistDefaults> {
+  return call<PlaylistDefaults>("get_playlist_defaults");
+}
+
+export function updatePlaylistDefaults(defaults: PlaylistDefaults): Promise<PlaylistDefaults> {
+  return call<PlaylistDefaults>("update_playlist_defaults", { defaults });
 }

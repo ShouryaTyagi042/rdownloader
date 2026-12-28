@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM playlist_items WHERE playlist_id = ?1 AND position > 1000000 AND download_id IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "17fde29ac841a3d23b2c8f26a48e876aa9850652cb815e9cc8b18b643f6ec10d"
+}

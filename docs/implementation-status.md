@@ -1,8 +1,42 @@
 # Implementation status
 
-**Current phase:** Phase 4 complete. Phase 5 (playlists and batch downloading) is next.
+**Current phase:** Phase 5 complete. Phase 6 (media library and processing) is next.
 **Last successful verification:** 2026-12-28 on macOS (Apple Silicon), Rust 1.101.0, Node 22.16.0,
 pnpm 10.34.10, aria2 1.37.0, Playwright 1.66 (WebKit).
+
+## Phase 5: Playlists and batch downloading ✅
+
+### Completed
+
+| Requirement                                                       | Where                                                                                                 | Verified by                                    |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Detect playlists; show entries with thumbnails, titles, durations | `import_playlist` → `PlaylistView`; `PlaylistPanel`                                                   | core tests; real yt-dlp test; Vitest; real app |
+| Select individual entries, select all, select none                | per-entry checkboxes, Select all / Select none                                                        | Vitest; Playwright                             |
+| Skip already-downloaded items and duplicates                      | `skip_reason`: in progress, completed with the file present, or the same URL downloaded elsewhere     | core tests; real yt-dlp rerun test; Playwright |
+| Download selected or the entire playlist                          | `download_playlist` (`entryIds` or all)                                                               | core tests; Vitest; Playwright                 |
+| Default quality and naming templates                              | `QualityProfile`, `{index} {title} {id} {playlist}` templates, presets and preview; Settings defaults | template tests (Rust + TS); Vitest             |
+| Playlist-level progress                                           | derived from the linked downloads (`playlistProgress`), plus per-entry status badges                  | model tests; Vitest; Playwright                |
+| Clear batch-selection UI                                          | Media Capture batch view and recent playlists                                                         | Vitest; Playwright; real app screenshot        |
+| Persist playlist info and per-item status                         | migration 0005 (`playlists`, `playlist_items`)                                                        | repository/manager tests; IPC test             |
+| Partial failures don't fail the playlist                          | per-entry `queued` / `skipped` / `failed` result                                                      | core test (unwritable folder); Vitest          |
+
+### Verification (2026-12-28)
+
+| Check                                                                      | Result                                                                                                                                                                                                                 |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Format, typecheck, lint (ESLint 0 warnings, clippy pedantic `-D warnings`) | ✅                                                                                                                                                                                                                     |
+| Rust tests                                                                 | ✅ 242: core 142 (8 new playlist tests), yt-dlp unit 15, **real yt-dlp + FFmpeg 9** (including import → batch → skip on rerun), aria2 unit 21, **real aria2 11 + end-to-end 4**, bridge 12, host 7, protocol 12, IPC 9 |
+| TS tests                                                                   | ✅ 216 (desktop 118, extension 49, shared 49)                                                                                                                                                                          |
+| Playwright                                                                 | ✅ desktop 9 (WebKit, including the playlist batch flow); extension 6 (Chromium, real host)                                                                                                                            |
+| Real app                                                                   | ✅ debug bundle: migration 0005 applied; a local three-video page sent through the real native host (`captureMedia`) opened in the playlist view (window screenshot checked). The Phase 4 window check is also closed. |
+
+### Phase 5 known limitations
+
+1. **The real-app check stopped before clicking Download**, so no files were written into the real Downloads folder. The download path is covered by the real yt-dlp batch test.
+2. **Subtitles for batches** are part of the defaults and the API, but have no UI yet.
+3. **Duplicate detection is by URL** (and by linked download). Content-hash duplicates come with Phase 6.
+4. **Thumbnails and durations depend on the extractor's flat-playlist data.** Some sites omit them, and the UI then shows a blank tile.
+5. **There's no "delete playlist" action yet.** Playlists stay in the recent list, and removing their downloads unlinks them.
 
 ## Phase 4: Media extraction engine ✅
 
@@ -33,10 +67,10 @@ pnpm 10.34.10, aria2 1.37.0, Playwright 1.66 (WebKit).
 
 ### Phase 4 known limitations
 
-1. **The real window wasn't visually checked this phase** because the screen was locked. Please open Media Capture once and fetch a link.
+1. ~~The real window wasn't visually checked this phase~~ **Checked in Phase 5** (window screenshot).
 2. **The global speed limit applies per media download** (yt-dlp has no shared limit). aria2 downloads share it.
 3. **Live streams and sign-in-only media are refused** by design; DRM is never bypassed.
-4. **Playlists can be browsed and opened entry by entry**, but downloading a whole playlist is Phase 5.
+4. ~~Playlists can be browsed but not downloaded as a batch~~ **Resolved in Phase 5.**
 5. **Remote thumbnails**: the app's content security policy now allows `https:`/`http:` for images only. Viewing a preview makes a request to the site's image server.
 6. **The tests use direct media files (yt-dlp's generic extractor)**, so they stay offline and reproducible. Site-specific extractors (YouTube etc.) aren't exercised by automated tests; their output shapes are covered by recorded JSON fixtures.
 
@@ -170,7 +204,7 @@ offline mode, ts-rs shared types, lint/format/test tooling, ADRs 0001–0004.
 
 ## Pending
 
-Phases 2–8: see [`implementation-roadmap.md`](implementation-roadmap.md).
+Phases 6–8: see [`implementation-roadmap.md`](implementation-roadmap.md).
 
 ## Known issues and limitations
 

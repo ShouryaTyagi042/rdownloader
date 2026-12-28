@@ -12,6 +12,7 @@ import { onCaptureRequest } from "@/lib/ipc/events";
 
 import { useDownloadsStore } from "./downloads-store";
 import { useNavigationStore } from "./navigation-store";
+import { usePlaylistStore } from "./playlist-store";
 
 export type Extraction =
   | { status: "idle" }
@@ -83,9 +84,13 @@ export const useCaptureStore = create<CaptureState>()((set, get) => ({
     fetchSeq += 1;
     const seq = fetchSeq;
     set({ extraction: { status: "loading", url }, ...INITIAL });
+    usePlaylistStore.getState().close();
     try {
       const result = await extractMedia(url);
-      if (seq === fetchSeq) set({ extraction: { status: "ready", url, result } });
+      if (seq !== fetchSeq) return;
+      set({ extraction: { status: "ready", url, result } });
+      // Playlists open in the batch view (reusing this extraction).
+      if (result.playlist) void usePlaylistStore.getState().importUrl(url);
     } catch (error) {
       if (seq === fetchSeq) set({ extraction: { status: "error", url, error: toIpcError(error) } });
     }

@@ -1,0 +1,122 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT entry_id, position, url, title, duration_ms, thumbnail_url, selected, download_id, skip_reason\n              FROM playlist_items WHERE playlist_id = ?1 ORDER BY position",
+  "describe": {
+    "columns": [
+      {
+        "name": "entry_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "playlist_items",
+            "name": "entry_id"
+          }
+        }
+      },
+      {
+        "name": "position",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "playlist_items",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "name": "url",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "playlist_items",
+            "name": "url"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "playlist_items",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "duration_ms",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "playlist_items",
+            "name": "duration_ms"
+          }
+        }
+      },
+      {
+        "name": "thumbnail_url",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "playlist_items",
+            "name": "thumbnail_url"
+          }
+        }
+      },
+      {
+        "name": "selected",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "playlist_items",
+            "name": "selected"
+          }
+        }
+      },
+      {
+        "name": "download_id",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "playlist_items",
+            "name": "download_id"
+          }
+        }
+      },
+      {
+        "name": "skip_reason",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "playlist_items",
+            "name": "skip_reason"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "d56c7d6eac77f4e13c9fdda1d8a2bf8f94f4109d07ce2b35f76a0f085ab0440a"
+}

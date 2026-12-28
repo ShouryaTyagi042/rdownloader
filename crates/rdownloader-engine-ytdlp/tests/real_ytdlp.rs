@@ -474,3 +474,104 @@ mod rdownloader_engine_aria2_free {
         async fn shutdown(&self) {}
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn playlist_import_batch_download_and_skip_on_rerun() {
+    let tmp = tempfile::tempdir().unwrap();
+    let clip = make_clip(tmp.path(), 1);
+    let page = b"<html><head><title>Test Playlist</title></head><body>\
+        <video src=\"/clip.mp4\"></video><video src=\"/clip2.mp4\"></video><video src=\"/clip3.mp4\"></video>\
+        </body></html>"
+        .to_vec();
+    let addr = serve(
+        HashMap::from([
+            ("/clip.mp4", (clip.clone(), "video/mp4")),
+            ("/clip2.mp4", (clip.clone(), "video/mp4")),
+            ("/clip3.mp4", (clip.clone(), "video/mp4")),
+            ("/list.html", (page, "text/html")),
+        ]),
+        None,
+    )
+    .await;
+    let downloads = tmp.path().join("downloads");
+    std::fs::create_dir(&downloads).unwrap();
+    let db = Database::open(&tmp.path().join("app.db")).await.unwrap();
+    let (ytx, yrx) = mpsc::unbounded_channel();
+    let yt = Arc::new(YtDlpEngine::start(
+        &YtDlpConfig::default(),
+        EngineSettings::default(),
+        ytx,
+    ));
+    let (ftx, frx) = mpsc::unbounded_channel();
+    let files = Arc::new(rdownloader_engine_aria2_free::NoopFiles::new(ftx));
+    let manager = DownloadManager::with_engines(db, vec![files, yt.clone()], downloads.clone());
+    manager.set_extractor(yt);
+    let mut events = manager.subscribe();
+    manager.start_with(vec![
+        (rdownloader_core::engine::EngineKind::Aria2, frx),
+        (rdownloader_core::engine::EngineKind::YtDlp, yrx),
+    ]);
+
+    let playlist = manager
+        .import_playlist(&format!("http://{addr}/list.html"), false)
+        .await
+        .unwrap();
+    assert_eq!(playlist.title, "Test Playlist");
+    assert_eq!(playlist.items.len(), 3);
+
+    let result = manager
+        .download_playlist(rdownloader_core::playlist::PlaylistDownloadRequest {
+            playlist_id: playlist.id.clone(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(result.queued.len(), 3);
+    let ids: Vec<_> = result.queued.iter().map(|q| q.download_id).collect();
+
+    let mut done = std::collections::HashSet::new();
+    tokio::time::timeout(TIMEOUT, async {
+        while done.len() < 3 {
+            if let Ok(ManagerEvent::Task(t)) = events.recv().await
+                && ids.contains(&t.id)
+                && matches!(t.state, DownloadState::Completed { .. })
+            {
+                done.insert(t.id);
+            }
+        }
+    })
+    .await
+    .expect("playlist didn't finish");
+
+    let folder = downloads.join("Test Playlist");
+    let mut names = files_in(&folder);
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "01 - Test Playlist (1).mp4",
+            "02 - Test Playlist (2).mp4",
+            "03 - Test Playlist (3).mp4"
+        ]
+    );
+    for name in &names {
+        assert_eq!(std::fs::read(folder.join(name)).unwrap(), clip);
+    }
+
+    let rerun = manager
+        .download_playlist(rdownloader_core::playlist::PlaylistDownloadRequest {
+            playlist_id: playlist.id,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(rerun.queued, Vec::new());
+    assert_eq!(rerun.skipped.len(), 3);
+    assert!(
+        rerun
+            .skipped
+            .iter()
+            .all(|s| s.reason == rdownloader_core::playlist::SkipReason::AlreadyDownloaded)
+    );
+    manager.shutdown().await;
+}

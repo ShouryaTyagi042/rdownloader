@@ -99,6 +99,58 @@ pub async fn update_engine_settings(
     Ok(state.manager.update_engine_settings(settings).await?)
 }
 
+/// Extracts a playlist URL and stores its entries.
+#[tauri::command]
+pub async fn import_playlist(
+    state: State<'_, AppState>,
+    url: String,
+    refresh: Option<bool>,
+) -> CommandResult<rdownloader_core::playlist::PlaylistView> {
+    Ok(state
+        .manager
+        .import_playlist(&url, refresh.unwrap_or(false))
+        .await?)
+}
+
+#[tauri::command]
+pub async fn list_playlists(
+    state: State<'_, AppState>,
+) -> CommandResult<Vec<rdownloader_core::playlist::PlaylistSummary>> {
+    Ok(state.manager.playlists().await?)
+}
+
+#[tauri::command]
+pub async fn get_playlist(
+    state: State<'_, AppState>,
+    id: String,
+) -> CommandResult<rdownloader_core::playlist::PlaylistView> {
+    Ok(state.manager.playlist(&id).await?)
+}
+
+/// Queues some or all entries; reports queued, skipped and failed entries.
+#[tauri::command]
+pub async fn download_playlist(
+    state: State<'_, AppState>,
+    request: rdownloader_core::playlist::PlaylistDownloadRequest,
+) -> CommandResult<rdownloader_core::playlist::PlaylistDownloadResult> {
+    Ok(state.manager.download_playlist(request).await?)
+}
+
+#[tauri::command]
+pub async fn get_playlist_defaults(
+    state: State<'_, AppState>,
+) -> CommandResult<rdownloader_core::playlist::PlaylistDefaults> {
+    Ok(state.manager.playlist_defaults().await?)
+}
+
+#[tauri::command]
+pub async fn update_playlist_defaults(
+    state: State<'_, AppState>,
+    defaults: rdownloader_core::playlist::PlaylistDefaults,
+) -> CommandResult<rdownloader_core::playlist::PlaylistDefaults> {
+    Ok(state.manager.update_playlist_defaults(defaults).await?)
+}
+
 /// Reads formats, subtitles and playlist entries for a media page.
 #[tauri::command]
 pub async fn extract_media(
@@ -232,6 +284,12 @@ mod tests {
                 move_download,
                 open_download,
                 extract_media,
+                import_playlist,
+                list_playlists,
+                get_playlist,
+                download_playlist,
+                get_playlist_defaults,
+                update_playlist_defaults,
             ])
             .build(mock_context(noop_assets()))
             .unwrap();
@@ -386,6 +444,43 @@ mod tests {
             &f.webview,
             "extract_media",
             json!({ "url": "file:///etc/passwd" }),
+        )
+        .unwrap_err();
+        assert_eq!(bad["code"], "VALIDATION");
+    }
+
+    #[test]
+    fn playlist_commands_over_ipc() {
+        let f = fixture();
+        assert_eq!(
+            invoke(&f.webview, "list_playlists", json!({})).unwrap(),
+            json!([])
+        );
+        let missing = invoke(&f.webview, "get_playlist", json!({ "id": "nope" })).unwrap_err();
+        assert_eq!(missing["code"], "NOT_FOUND");
+        let no_tool = invoke(
+            &f.webview,
+            "import_playlist",
+            json!({ "url": "https://video.example/playlist?list=1" }),
+        )
+        .unwrap_err();
+        assert_eq!(no_tool["reason"], "toolMissing");
+
+        let mut defaults = invoke(&f.webview, "get_playlist_defaults", json!({})).unwrap();
+        assert_eq!(defaults["nameTemplate"], "{index} - {title}");
+        defaults["profile"] = json!("max720");
+        let saved = invoke(
+            &f.webview,
+            "update_playlist_defaults",
+            json!({ "defaults": defaults }),
+        )
+        .unwrap();
+        assert_eq!(saved["profile"], "max720");
+        defaults["nameTemplate"] = json!("../{title}");
+        let bad = invoke(
+            &f.webview,
+            "update_playlist_defaults",
+            json!({ "defaults": defaults }),
         )
         .unwrap_err();
         assert_eq!(bad["code"], "VALIDATION");
