@@ -4,7 +4,8 @@ A local-first, media-first download manager for macOS (Windows later): a Tauri 2
 Rust core, aria2 for general downloads, yt-dlp + FFmpeg for media, and a Chrome extension that talks
 to the app over Native Messaging. No cloud backend.
 
-> **Status:** Phase 0 (foundation) complete. No download functionality yet. See
+> **Status:** Phase 1 complete: direct HTTP/HTTPS downloads through aria2, with pause, resume,
+> cancel, retry, live progress, checksums and automatic resume after restart. See
 > [`docs/implementation-status.md`](docs/implementation-status.md).
 
 ## Prerequisites
@@ -16,7 +17,7 @@ to the app over Native Messaging. No cloud backend.
 | Rust                     | stable (1.101 used)  | [rustup](https://rustup.rs)                                             |
 | Xcode Command Line Tools | —                    | `xcode-select --install`                                                |
 | sqlx-cli                 | 0.9                  | `cargo install sqlx-cli --no-default-features --features sqlite,rustls` |
-| aria2                    | 1.37                 | `brew install aria2` (needed from Phase 1)                              |
+| aria2                    | 1.37                 | `brew install aria2` (**required**; also needed by the Rust tests)      |
 | yt-dlp                   | recent               | `brew install yt-dlp` (needed from Phase 4)                             |
 | FFmpeg                   | 7.x                  | `brew install ffmpeg` (needed from Phase 4)                             |
 
@@ -45,7 +46,8 @@ Logs go to stderr. Set `RDOWNLOADER_LOG=debug` (any `tracing` filter) for more d
 
 ```text
 apps/desktop/            React + Vite UI (src/) and the Tauri crate (src-tauri/)
-crates/rdownloader-core/ domain logic: task lifecycle, SQLite, settings — no Tauri dependency
+crates/rdownloader-core/ domain logic: lifecycle, SQLite, download manager, engine trait — no Tauri
+crates/rdownloader-engine-aria2/ aria2 adapter: process supervision, JSON-RPC over WebSocket
 packages/shared/         TS contracts shared by UI and extension (generated + hand-written)
 docs/                    architecture, schema, contracts, roadmap, status, ADRs
 scripts/                 developer scripts

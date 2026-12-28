@@ -1,7 +1,22 @@
+export type { AddDownloadRequest } from "./generated/AddDownloadRequest";
 export type { AppInfo } from "./generated/AppInfo";
+export type { Checksum } from "./generated/Checksum";
+export type { ChecksumAlgorithm } from "./generated/ChecksumAlgorithm";
+export type { DownloadError } from "./generated/DownloadError";
+export type { DownloadId } from "./generated/DownloadId";
+export type { DownloadOrigin } from "./generated/DownloadOrigin";
+export type { DownloadState } from "./generated/DownloadState";
+export type { DownloadTask } from "./generated/DownloadTask";
+export type { EngineHealth } from "./generated/EngineHealth";
+export type { EngineSettings } from "./generated/EngineSettings";
+export type { GlobalStats } from "./generated/GlobalStats";
+export type { HttpHeader } from "./generated/HttpHeader";
 export type { IpcError } from "./generated/IpcError";
 export type { IpcErrorCode } from "./generated/IpcErrorCode";
+export type { ProgressEvent } from "./generated/ProgressEvent";
+export type { ProgressUpdate } from "./generated/ProgressUpdate";
 export type { TaskStatus } from "./generated/TaskStatus";
 
 export { TASK_STATUSES, isTaskStatus } from "./domain/task-status";
 export { isIpcError } from "./domain/ipc-error";
+export { EVENTS } from "./domain/events";

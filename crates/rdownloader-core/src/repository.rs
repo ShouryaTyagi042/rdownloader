@@ -1,0 +1,683 @@
+//! Persistence for downloads. Every status change and its history row are
+//! written in one transaction.
+
+use std::path::PathBuf;
+
+use chrono::{DateTime, Utc};
+
+use crate::db::Database;
+use crate::download::{
+    Checksum, DownloadError, DownloadId, DownloadOrigin, DownloadState, DownloadTask, HttpHeader,
+};
+use crate::engine::{EngineKind, EngineRef};
+use crate::error::{CoreError, Result};
+use crate::task::TaskStatus;
+
+/// A download row joined with its source and engine reference.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DownloadRecord {
+    pub id: DownloadId,
+    pub status: TaskStatus,
+    pub paused_by_user: bool,
+    pub pause_note: Option<String>,
+    pub url: String,
+    pub filename: Option<String>,
+    pub destination_dir: PathBuf,
+    pub file_path: Option<PathBuf>,
+    pub total_bytes: Option<u64>,
+    pub downloaded_bytes: u64,
+    pub speed_bps: u64,
+    pub connections: Option<u32>,
+    pub speed_limit_bps: Option<u64>,
+    pub checksum: Option<Checksum>,
+    pub error: Option<DownloadError>,
+    pub safe_headers: Vec<HttpHeader>,
+    pub had_sensitive_headers: bool,
+    pub origin: DownloadOrigin,
+    pub engine_ref: Option<EngineRef>,
+    pub created_at: DateTime<Utc>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub completed_at: Option<DateTime<Utc>>,
+}
+
+impl DownloadRecord {
+    /// The UI view of this record.
+    #[must_use]
+    pub fn to_task(&self) -> DownloadTask {
+        let state = match self.status {
+            TaskStatus::Queued => DownloadState::Queued,
+            TaskStatus::Extracting => DownloadState::Extracting,
+            TaskStatus::Downloading => DownloadState::Downloading {
+                speed_bps: self.speed_bps,
+                connections: 0,
+            },
+            TaskStatus::Processing => DownloadState::Processing,
+            TaskStatus::Completed => DownloadState::Completed {
+                completed_at: self.completed_at.unwrap_or(self.created_at),
+            },
+            TaskStatus::Paused => DownloadState::Paused {
+                by_user: self.paused_by_user,
+                note: self.pause_note.clone(),
+            },
+            TaskStatus::Failed => DownloadState::Failed {
+                error: self.error.clone().unwrap_or_else(|| DownloadError {
+                    code: "unknown".into(),
+                    message: "The download failed for an unknown reason.".into(),
+                }),
+            },
+            TaskStatus::Cancelled => DownloadState::Cancelled,
+        };
+        DownloadTask {
+            id: self.id,
+            url: self.url.clone(),
+            filename: self.filename.clone(),
+            destination_dir: self.destination_dir.display().to_string(),
+            file_path: self.file_path.as_ref().map(|p| p.display().to_string()),
+            total_bytes: self.total_bytes,
+            downloaded_bytes: self.downloaded_bytes,
+            origin: self.origin,
+            created_at: self.created_at,
+            started_at: self.started_at,
+            state,
+        }
+    }
+}
+
+/// Data for a new download row.
+#[derive(Debug, Clone)]
+pub struct NewDownload {
+    pub id: DownloadId,
+    pub url: String,
+    pub filename: Option<String>,
+    pub destination_dir: PathBuf,
+    pub connections: Option<u32>,
+    pub speed_limit_bps: Option<u64>,
+    pub checksum: Option<Checksum>,
+    pub safe_headers: Vec<HttpHeader>,
+    pub had_sensitive_headers: bool,
+    pub origin: DownloadOrigin,
+    pub engine: EngineKind,
+    pub engine_ref: EngineRef,
+    /// `Queued`, or `Paused` when the request asked to start paused.
+    pub initial_status: TaskStatus,
+}
+
+/// Context for a status change.
+#[derive(Debug, Clone, Default)]
+pub struct Transition {
+    /// Only meaningful when moving to `Paused`.
+    pub by_user: bool,
+    /// Only meaningful when moving to `Paused`.
+    pub note: Option<String>,
+    /// Only meaningful when moving to `Failed`.
+    pub error: Option<DownloadError>,
+    /// Free text recorded in `download_history`.
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransitionOutcome {
+    Applied {
+        from: TaskStatus,
+    },
+    /// The download was already in the requested state.
+    Unchanged,
+}
+
+/// Progress fields written periodically and on state changes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProgressRecord {
+    pub downloaded_bytes: u64,
+    pub total_bytes: Option<u64>,
+    pub speed_bps: u64,
+    pub file_path: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone)]
+pub struct DownloadRepository {
+    db: Database,
+}
+
+struct Row {
+    id: String,
+    status: String,
+    paused_by_user: i64,
+    pause_note: Option<String>,
+    filename: Option<String>,
+    destination_dir: String,
+    file_path: Option<String>,
+    total_bytes: Option<i64>,
+    downloaded_bytes: i64,
+    speed_bps: i64,
+    connections: Option<i64>,
+    speed_limit_bps: Option<i64>,
+    checksum: Option<String>,
+    error_code: Option<String>,
+    error_message: Option<String>,
+    created_at: DateTime<Utc>,
+    started_at: Option<DateTime<Utc>>,
+    completed_at: Option<DateTime<Utc>>,
+    url: String,
+    safe_headers: String,
+    had_sensitive_headers: i64,
+    origin: String,
+    engine_ref: Option<String>,
+}
+
+impl TryFrom<Row> for DownloadRecord {
+    type Error = CoreError;
+
+    fn try_from(row: Row) -> Result<Self> {
+        let corrupt = |what: &str| CoreError::Corrupt(format!("download {}: {what}", row.id));
+        let error = row.error_code.clone().map(|code| DownloadError {
+            code,
+            message: row.error_message.clone().unwrap_or_default(),
+        });
+        Ok(Self {
+            id: row.id.parse().map_err(|_| corrupt("invalid id"))?,
+            status: parse_status(&row.status).ok_or_else(|| corrupt("invalid status"))?,
+            paused_by_user: row.paused_by_user != 0,
+            pause_note: row.pause_note,
+            url: row.url,
+            filename: row.filename,
+            destination_dir: PathBuf::from(row.destination_dir),
+            file_path: row.file_path.map(PathBuf::from),
+            total_bytes: row.total_bytes.map(to_u64),
+            downloaded_bytes: to_u64(row.downloaded_bytes),
+            speed_bps: to_u64(row.speed_bps),
+            connections: row.connections.and_then(|c| u32::try_from(c).ok()),
+            speed_limit_bps: row.speed_limit_bps.map(to_u64),
+            checksum: row.checksum.as_deref().and_then(Checksum::from_aria2),
+            error,
+            safe_headers: serde_json::from_str(&row.safe_headers)
+                .map_err(|_| corrupt("invalid headers JSON"))?,
+            had_sensitive_headers: row.had_sensitive_headers != 0,
+            origin: parse_origin(&row.origin).ok_or_else(|| corrupt("invalid origin"))?,
+            engine_ref: row.engine_ref.map(EngineRef),
+            created_at: row.created_at,
+            started_at: row.started_at,
+            completed_at: row.completed_at,
+        })
+    }
+}
+
+fn parse_status(s: &str) -> Option<TaskStatus> {
+    TaskStatus::ALL.into_iter().find(|t| t.as_str() == s)
+}
+
+fn parse_origin(s: &str) -> Option<DownloadOrigin> {
+    [
+        DownloadOrigin::Manual,
+        DownloadOrigin::Extension,
+        DownloadOrigin::Playlist,
+    ]
+    .into_iter()
+    .find(|o| o.as_str() == s)
+}
+
+fn to_u64(v: i64) -> u64 {
+    u64::try_from(v).unwrap_or(0)
+}
+
+fn to_i64(v: u64) -> i64 {
+    i64::try_from(v).unwrap_or(i64::MAX)
+}
+
+fn path_str(p: &std::path::Path) -> String {
+    p.display().to_string()
+}
+
+impl DownloadRepository {
+    #[must_use]
+    pub fn new(db: Database) -> Self {
+        Self { db }
+    }
+
+    pub async fn insert(&self, new: &NewDownload) -> Result<()> {
+        let id = new.id.to_string();
+        let now = Utc::now();
+        let status = new.initial_status.as_str();
+        let paused_by_user = i64::from(new.initial_status == TaskStatus::Paused);
+        let destination = path_str(&new.destination_dir);
+        let connections = new.connections.map(i64::from);
+        let speed_limit = new.speed_limit_bps.map(to_i64);
+        let checksum = new.checksum.as_ref().map(Checksum::to_aria2);
+        let headers = serde_json::to_string(&new.safe_headers).map_err(|source| {
+            CoreError::SettingEncode {
+                key: "safe_headers".into(),
+                source,
+            }
+        })?;
+        let had_sensitive = i64::from(new.had_sensitive_headers);
+        let origin = new.origin.as_str();
+        let engine = new.engine.as_str();
+        let engine_ref = new.engine_ref.as_str();
+
+        let mut tx = self.db.pool().begin().await?;
+        sqlx::query!(
+            r"INSERT INTO downloads (id, status, paused_by_user, filename, destination_dir,
+                connections, speed_limit_bps, checksum, created_at, updated_at)
+              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+            id,
+            status,
+            paused_by_user,
+            new.filename,
+            destination,
+            connections,
+            speed_limit,
+            checksum,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query!(
+            r"INSERT INTO download_sources (download_id, url, safe_headers, had_sensitive_headers, origin)
+              VALUES (?1, ?2, ?3, ?4, ?5)",
+            id,
+            new.url,
+            headers,
+            had_sensitive,
+            origin
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query!(
+            r"INSERT INTO download_engine_refs (download_id, engine, engine_ref, created_at)
+              VALUES (?1, ?2, ?3, ?4)",
+            id,
+            engine,
+            engine_ref,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query!(
+            r"INSERT INTO download_history (download_id, from_status, to_status, at, detail)
+              VALUES (?1, NULL, ?2, ?3, 'created')",
+            id,
+            status,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn select(&self, id: Option<DownloadId>) -> Result<Vec<DownloadRecord>> {
+        let id = id.map(|i| i.to_string());
+        let rows = sqlx::query_as!(
+            Row,
+            r#"SELECT d.id AS "id!", d.status, d.paused_by_user, d.pause_note, d.filename,
+                d.destination_dir, d.file_path, d.total_bytes, d.downloaded_bytes, d.speed_bps,
+                d.connections, d.speed_limit_bps, d.checksum, d.error_code, d.error_message,
+                d.created_at AS "created_at: DateTime<Utc>",
+                d.started_at AS "started_at: DateTime<Utc>",
+                d.completed_at AS "completed_at: DateTime<Utc>",
+                s.url, s.safe_headers, s.had_sensitive_headers, s.origin,
+                r.engine_ref AS "engine_ref?"
+              FROM downloads d
+              JOIN download_sources s ON s.download_id = d.id
+              LEFT JOIN download_engine_refs r ON r.download_id = d.id AND r.engine = 'aria2'
+              WHERE ?1 IS NULL OR d.id = ?1
+              ORDER BY d.created_at DESC"#,
+            id
+        )
+        .fetch_all(self.db.pool())
+        .await?;
+        rows.into_iter().map(DownloadRecord::try_from).collect()
+    }
+
+    pub async fn get(&self, id: DownloadId) -> Result<DownloadRecord> {
+        self.select(Some(id))
+            .await?
+            .into_iter()
+            .next()
+            .ok_or(CoreError::NotFound(id))
+    }
+
+    /// Every download, newest first.
+    pub async fn list(&self) -> Result<Vec<DownloadRecord>> {
+        self.select(None).await
+    }
+
+    pub async fn find_by_engine_ref(
+        &self,
+        engine: EngineKind,
+        engine_ref: &EngineRef,
+    ) -> Result<Option<DownloadId>> {
+        let engine = engine.as_str();
+        let engine_ref = engine_ref.as_str();
+        let id = sqlx::query_scalar!(
+            "SELECT download_id FROM download_engine_refs WHERE engine = ?1 AND engine_ref = ?2",
+            engine,
+            engine_ref
+        )
+        .fetch_optional(self.db.pool())
+        .await?;
+        id.map(|s| {
+            s.parse()
+                .map_err(|_| CoreError::Corrupt(format!("engine ref {engine_ref}: invalid id")))
+        })
+        .transpose()
+    }
+
+    /// Number of downloads the engine is (or should be) working on.
+    pub async fn count_in_flight(&self) -> Result<i64> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "n!: i64" FROM downloads WHERE status IN ('queued', 'downloading')"#
+        )
+        .fetch_one(self.db.pool())
+        .await?)
+    }
+
+    /// Validates and applies a status change, recording it in history.
+    pub async fn transition(
+        &self,
+        id: DownloadId,
+        to: TaskStatus,
+        ctx: &Transition,
+    ) -> Result<TransitionOutcome> {
+        let id_str = id.to_string();
+        let mut tx = self.db.pool().begin().await?;
+        let current = sqlx::query_scalar!("SELECT status FROM downloads WHERE id = ?1", id_str)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(CoreError::NotFound(id))?;
+        let from = parse_status(&current)
+            .ok_or_else(|| CoreError::Corrupt(format!("download {id}: invalid status")))?;
+        if from == to {
+            return Ok(TransitionOutcome::Unchanged);
+        }
+        from.transition(to)?;
+
+        let now = Utc::now();
+        let to_str = to.as_str();
+        let paused_by_user = i64::from(to == TaskStatus::Paused && ctx.by_user);
+        let note = if to == TaskStatus::Paused {
+            ctx.note.clone()
+        } else {
+            None
+        };
+        let (error_code, error_message) = match (&ctx.error, to) {
+            (Some(e), TaskStatus::Failed) => (Some(e.code.clone()), Some(e.message.clone())),
+            _ => (None, None),
+        };
+        sqlx::query!(
+            r"UPDATE downloads SET
+                status = ?2,
+                paused_by_user = ?3,
+                pause_note = ?4,
+                error_code = ?5,
+                error_message = ?6,
+                started_at = CASE WHEN ?2 = 'downloading' AND started_at IS NULL THEN ?7 ELSE started_at END,
+                completed_at = CASE WHEN ?2 = 'completed' THEN ?7 ELSE completed_at END,
+                speed_bps = CASE WHEN ?2 = 'downloading' THEN speed_bps ELSE 0 END,
+                updated_at = ?7
+              WHERE id = ?1",
+            id_str,
+            to_str,
+            paused_by_user,
+            note,
+            error_code,
+            error_message,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+        let from_str = from.as_str();
+        sqlx::query!(
+            r"INSERT INTO download_history (download_id, from_status, to_status, at, detail)
+              VALUES (?1, ?2, ?3, ?4, ?5)",
+            id_str,
+            from_str,
+            to_str,
+            now,
+            ctx.detail
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(TransitionOutcome::Applied { from })
+    }
+
+    /// Records the latest progress. `None` fields keep their stored value.
+    pub async fn update_progress(&self, id: DownloadId, progress: &ProgressRecord) -> Result<()> {
+        let id_str = id.to_string();
+        let downloaded = to_i64(progress.downloaded_bytes);
+        let total = progress.total_bytes.map(to_i64);
+        let speed = to_i64(progress.speed_bps);
+        let file_path = progress.file_path.as_deref().map(path_str);
+        let file_name = progress
+            .file_path
+            .as_deref()
+            .and_then(std::path::Path::file_name)
+            .map(|n| n.to_string_lossy().into_owned());
+        let now = Utc::now();
+        sqlx::query!(
+            r"UPDATE downloads SET
+                downloaded_bytes = ?2,
+                total_bytes = COALESCE(?3, total_bytes),
+                speed_bps = ?4,
+                file_path = COALESCE(?5, file_path),
+                filename = COALESCE(filename, ?6),
+                updated_at = ?7
+              WHERE id = ?1",
+            id_str,
+            downloaded,
+            total,
+            speed,
+            file_path,
+            file_name,
+            now
+        )
+        .execute(self.db.pool())
+        .await?;
+        Ok(())
+    }
+
+    /// History rows for one download, oldest first: `(from, to, detail)`.
+    pub async fn history(
+        &self,
+        id: DownloadId,
+    ) -> Result<Vec<(Option<String>, String, Option<String>)>> {
+        let id_str = id.to_string();
+        let rows = sqlx::query!(
+            "SELECT from_status, to_status, detail FROM download_history WHERE download_id = ?1 ORDER BY id",
+            id_str
+        )
+        .fetch_all(self.db.pool())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| (r.from_status, r.to_status, r.detail))
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn repo() -> (tempfile::TempDir, DownloadRepository) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("t.db")).await.unwrap();
+        (dir, DownloadRepository::new(db))
+    }
+
+    fn new_download(status: TaskStatus) -> NewDownload {
+        NewDownload {
+            id: DownloadId::new(),
+            url: "https://example.com/a.zip".into(),
+            filename: None,
+            destination_dir: PathBuf::from("/tmp"),
+            connections: Some(4),
+            speed_limit_bps: None,
+            checksum: None,
+            safe_headers: vec![HttpHeader {
+                name: "Referer".into(),
+                value: "https://example.com".into(),
+            }],
+            had_sensitive_headers: true,
+            origin: DownloadOrigin::Manual,
+            engine: EngineKind::Aria2,
+            engine_ref: EngineRef(format!("{:016x}", rand_u64())),
+            initial_status: status,
+        }
+    }
+
+    fn rand_u64() -> u64 {
+        u64::from_le_bytes(uuid::Uuid::new_v4().as_bytes()[..8].try_into().unwrap())
+    }
+
+    #[tokio::test]
+    async fn insert_then_get_round_trips() {
+        let (_d, repo) = repo().await;
+        let new = new_download(TaskStatus::Queued);
+        repo.insert(&new).await.unwrap();
+
+        let rec = repo.get(new.id).await.unwrap();
+        assert_eq!(rec.status, TaskStatus::Queued);
+        assert_eq!(rec.url, new.url);
+        assert_eq!(rec.connections, Some(4));
+        assert_eq!(rec.safe_headers, new.safe_headers);
+        assert!(rec.had_sensitive_headers);
+        assert_eq!(rec.engine_ref, Some(new.engine_ref.clone()));
+        assert_eq!(
+            repo.find_by_engine_ref(EngineKind::Aria2, &new.engine_ref)
+                .await
+                .unwrap(),
+            Some(new.id)
+        );
+    }
+
+    #[tokio::test]
+    async fn start_paused_is_recorded_as_paused_by_user() {
+        let (_d, repo) = repo().await;
+        let new = new_download(TaskStatus::Paused);
+        repo.insert(&new).await.unwrap();
+        let rec = repo.get(new.id).await.unwrap();
+        assert!(rec.paused_by_user);
+        assert!(matches!(
+            rec.to_task().state,
+            DownloadState::Paused { by_user: true, .. }
+        ));
+    }
+
+    #[tokio::test]
+    async fn transitions_are_validated_and_logged() {
+        let (_d, repo) = repo().await;
+        let new = new_download(TaskStatus::Queued);
+        repo.insert(&new).await.unwrap();
+
+        let out = repo
+            .transition(new.id, TaskStatus::Downloading, &Transition::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            out,
+            TransitionOutcome::Applied {
+                from: TaskStatus::Queued
+            }
+        );
+        assert!(repo.get(new.id).await.unwrap().started_at.is_some());
+
+        // Same state again is a no-op, not an error.
+        let again = repo
+            .transition(new.id, TaskStatus::Downloading, &Transition::default())
+            .await
+            .unwrap();
+        assert_eq!(again, TransitionOutcome::Unchanged);
+
+        repo.transition(new.id, TaskStatus::Completed, &Transition::default())
+            .await
+            .unwrap();
+        let err = repo
+            .transition(new.id, TaskStatus::Downloading, &Transition::default())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, CoreError::InvalidTransition(_)));
+
+        let history = repo.history(new.id).await.unwrap();
+        let tos: Vec<_> = history.iter().map(|h| h.1.as_str()).collect();
+        assert_eq!(tos, ["queued", "downloading", "completed"]);
+        assert!(repo.get(new.id).await.unwrap().completed_at.is_some());
+    }
+
+    #[tokio::test]
+    async fn failure_stores_error_and_retry_clears_it() {
+        let (_d, repo) = repo().await;
+        let new = new_download(TaskStatus::Queued);
+        repo.insert(&new).await.unwrap();
+        let ctx = Transition {
+            error: Some(DownloadError {
+                code: "aria2:3".into(),
+                message: "Resource not found".into(),
+            }),
+            ..Transition::default()
+        };
+        repo.transition(new.id, TaskStatus::Failed, &ctx)
+            .await
+            .unwrap();
+        let rec = repo.get(new.id).await.unwrap();
+        assert_eq!(rec.error.as_ref().unwrap().code, "aria2:3");
+
+        repo.transition(new.id, TaskStatus::Queued, &Transition::default())
+            .await
+            .unwrap();
+        assert_eq!(repo.get(new.id).await.unwrap().error, None);
+    }
+
+    #[tokio::test]
+    async fn progress_updates_keep_unknown_fields() {
+        let (_d, repo) = repo().await;
+        let new = new_download(TaskStatus::Queued);
+        repo.insert(&new).await.unwrap();
+        repo.update_progress(
+            new.id,
+            &ProgressRecord {
+                downloaded_bytes: 10,
+                total_bytes: Some(100),
+                speed_bps: 5,
+                file_path: Some(PathBuf::from("/tmp/a.zip")),
+            },
+        )
+        .await
+        .unwrap();
+        repo.update_progress(
+            new.id,
+            &ProgressRecord {
+                downloaded_bytes: 20,
+                ..ProgressRecord::default()
+            },
+        )
+        .await
+        .unwrap();
+        let rec = repo.get(new.id).await.unwrap();
+        assert_eq!(rec.downloaded_bytes, 20);
+        assert_eq!(rec.total_bytes, Some(100));
+        assert_eq!(rec.file_path, Some(PathBuf::from("/tmp/a.zip")));
+        assert_eq!(rec.filename.as_deref(), Some("a.zip"));
+    }
+
+    #[tokio::test]
+    async fn list_is_newest_first_and_counts_in_flight() {
+        let (_d, repo) = repo().await;
+        let a = new_download(TaskStatus::Queued);
+        repo.insert(&a).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let b = new_download(TaskStatus::Paused);
+        repo.insert(&b).await.unwrap();
+
+        let ids: Vec<_> = repo.list().await.unwrap().iter().map(|r| r.id).collect();
+        assert_eq!(ids, [b.id, a.id]);
+        assert_eq!(repo.count_in_flight().await.unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn missing_download_is_not_found() {
+        let (_d, repo) = repo().await;
+        let id = DownloadId::new();
+        assert!(matches!(repo.get(id).await, Err(CoreError::NotFound(x)) if x == id));
+    }
+}

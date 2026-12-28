@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT from_status, to_status, detail FROM download_history WHERE download_id = ?1 ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "name": "from_status",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_history",
+            "name": "from_status"
+          }
+        }
+      },
+      {
+        "name": "to_status",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_history",
+            "name": "to_status"
+          }
+        }
+      },
+      {
+        "name": "detail",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_history",
+            "name": "detail"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "54dc8ebd3c48cf9502df2516e363475132521954891332b5dc95c102ca637fdd"
+}

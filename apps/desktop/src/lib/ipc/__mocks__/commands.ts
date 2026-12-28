@@ -1,0 +1,24 @@
+/**
+ * Vitest manual mock for the IPC command layer, activated per test file with
+ * `vi.mock("@/lib/ipc/commands")`. Error helpers stay real; every command is
+ * a `vi.fn()` configured by `installBackend()` in `src/test/backend.ts`.
+ */
+import { vi } from "vitest";
+
+import type * as Actual from "../commands";
+
+const actual = await vi.importActual<typeof Actual>("../commands");
+
+export const CommandError = actual.CommandError;
+export const toIpcError = actual.toIpcError;
+
+export const getAppInfo = vi.fn<typeof Actual.getAppInfo>();
+export const listDownloads = vi.fn<typeof Actual.listDownloads>();
+export const addDownload = vi.fn<typeof Actual.addDownload>();
+export const pauseDownload = vi.fn<typeof Actual.pauseDownload>();
+export const resumeDownload = vi.fn<typeof Actual.resumeDownload>();
+export const cancelDownload = vi.fn<typeof Actual.cancelDownload>();
+export const retryDownload = vi.fn<typeof Actual.retryDownload>();
+export const getEngineHealth = vi.fn<typeof Actual.getEngineHealth>();
+export const getEngineSettings = vi.fn<typeof Actual.getEngineSettings>();
+export const updateEngineSettings = vi.fn<typeof Actual.updateEngineSettings>();

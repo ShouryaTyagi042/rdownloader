@@ -1,13 +1,16 @@
 //! Tauri wiring for RDownloader.
 //!
 //! This crate stays thin: it builds the application state from
-//! `rdownloader-core`, registers commands, and owns shutdown. Domain logic
-//! belongs in the core crate.
+//! `rdownloader-core`, registers commands, forwards manager events to the UI,
+//! and owns shutdown. Domain logic belongs in the core crate.
 
 mod commands;
 mod state;
 
-use tauri::{Manager, RunEvent};
+use rdownloader_core::ManagerEvent;
+use rdownloader_core::ipc::{ProgressEvent, events};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime};
+use tokio::sync::broadcast::error::RecvError;
 use tracing_subscriber::EnvFilter;
 
 use crate::state::AppState;
@@ -19,10 +22,27 @@ pub fn run() {
     let app = tauri::Builder::default()
         .setup(|app| {
             let state = tauri::async_runtime::block_on(AppState::initialise(app.handle()))?;
+            tauri::async_runtime::spawn(forward_events(
+                app.handle().clone(),
+                state.manager.subscribe(),
+            ));
+            tauri::async_runtime::spawn(exit_on_signal(app.handle().clone()));
             app.manage(state);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![commands::app_info])
+        .invoke_handler(tauri::generate_handler![
+            commands::app_info,
+            commands::list_downloads,
+            commands::add_download,
+            commands::pause_download,
+            commands::resume_download,
+            commands::cancel_download,
+            commands::retry_download,
+            commands::engine_health,
+            commands::global_stats,
+            commands::get_engine_settings,
+            commands::update_engine_settings,
+        ])
         .build(tauri::generate_context!())
         .expect("failed to build the RDownloader application");
 
@@ -36,9 +56,60 @@ pub fn run() {
     });
 }
 
+/// Relays manager events to the webview.
+async fn forward_events<R: Runtime>(
+    app: AppHandle<R>,
+    mut rx: tokio::sync::broadcast::Receiver<ManagerEvent>,
+) {
+    loop {
+        let result = match rx.recv().await {
+            Ok(ManagerEvent::Task(task)) => app.emit(events::TASK, task),
+            Ok(ManagerEvent::Progress { updates, stats }) => {
+                app.emit(events::PROGRESS, ProgressEvent { updates, stats })
+            }
+            Ok(ManagerEvent::Engine(health)) => app.emit(events::ENGINE, health),
+            Err(RecvError::Lagged(skipped)) => {
+                tracing::debug!(skipped, "UI event relay lagged");
+                continue;
+            }
+            Err(RecvError::Closed) => break,
+        };
+        if let Err(e) = result {
+            tracing::warn!(error = %e, "could not emit event to the UI");
+        }
+    }
+}
+
+/// Routes SIGTERM / Ctrl-C through the normal exit path so the engine is
+/// stopped cleanly and progress is saved.
+async fn exit_on_signal<R: Runtime>(app: AppHandle<R>) {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let Ok(mut term) = signal(SignalKind::terminate()) else {
+            return;
+        };
+        tokio::select! {
+            _ = term.recv() => {}
+            _ = tokio::signal::ctrl_c() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        if tokio::signal::ctrl_c().await.is_err() {
+            return;
+        }
+    }
+    tracing::info!("termination signal received; exiting");
+    app.exit(0);
+}
+
 fn init_tracing() {
-    let filter = EnvFilter::try_from_env("RDOWNLOADER_LOG")
-        .unwrap_or_else(|_| EnvFilter::new("info,rdownloader=debug,rdownloader_core=debug"));
+    let filter = EnvFilter::try_from_env("RDOWNLOADER_LOG").unwrap_or_else(|_| {
+        EnvFilter::new(
+            "info,rdownloader=debug,rdownloader_core=debug,rdownloader_engine_aria2=debug",
+        )
+    });
     // Logs go to stderr; ignore the error if a subscriber is already set.
     let _ = tracing_subscriber::fmt()
         .with_env_filter(filter)

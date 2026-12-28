@@ -6,6 +6,8 @@
 use serde::Serialize;
 use ts_rs::TS;
 
+use crate::download::{GlobalStats, ProgressUpdate};
+use crate::engine::EngineError;
 use crate::error::CoreError;
 
 /// Facts about the running app, shown in Settings → About.
@@ -20,6 +22,22 @@ pub struct AppInfo {
     pub schema_version: i64,
 }
 
+/// Payload of the `downloads://progress` event.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProgressEvent {
+    pub updates: Vec<ProgressUpdate>,
+    pub stats: GlobalStats,
+}
+
+/// Event names emitted to the UI.
+pub mod events {
+    pub const TASK: &str = "downloads://task";
+    pub const PROGRESS: &str = "downloads://progress";
+    pub const ENGINE: &str = "engine://health";
+}
+
 /// Machine-readable error category for the UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -27,6 +45,10 @@ pub struct AppInfo {
 pub enum IpcErrorCode {
     Database,
     InvalidState,
+    Validation,
+    NotFound,
+    EngineUnavailable,
+    Engine,
     Internal,
 }
 
@@ -55,9 +77,13 @@ impl From<CoreError> for IpcError {
         let code = match &err {
             CoreError::Database(_) | CoreError::Migration(_) => IpcErrorCode::Database,
             CoreError::InvalidTransition(_) => IpcErrorCode::InvalidState,
-            CoreError::SettingDecode { .. } | CoreError::SettingEncode { .. } => {
-                IpcErrorCode::Internal
-            }
+            CoreError::Validation(_) => IpcErrorCode::Validation,
+            CoreError::NotFound(_) => IpcErrorCode::NotFound,
+            CoreError::Engine(EngineError::Unavailable(_)) => IpcErrorCode::EngineUnavailable,
+            CoreError::Engine(_) => IpcErrorCode::Engine,
+            CoreError::Corrupt(_)
+            | CoreError::SettingDecode { .. }
+            | CoreError::SettingEncode { .. } => IpcErrorCode::Internal,
         };
         Self {
             code,

@@ -18,6 +18,8 @@ tauri-build.workspace = true
 
 [dependencies]
 rdownloader-core.workspace = true
+rdownloader-engine-aria2.workspace = true
+tokio.workspace = true
 tauri.workspace = true
 serde.workspace = true
 serde_json.workspace = true

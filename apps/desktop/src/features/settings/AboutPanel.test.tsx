@@ -2,15 +2,11 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import type * as Commands from "@/lib/ipc/commands";
 import { getAppInfo } from "@/lib/ipc/commands";
 
 import { AboutPanel } from "./AboutPanel";
 
-vi.mock("@/lib/ipc/commands", async (importOriginal) => ({
-  ...(await importOriginal<typeof Commands>()),
-  getAppInfo: vi.fn(),
-}));
+vi.mock("@/lib/ipc/commands");
 
 const INFO = {
   name: "RDownloader",

@@ -28,22 +28,43 @@ Large media files are never stored in SQLite. Only paths and metadata are.
 `STRICT` table. Accessed only through `SettingsRepository`, which (de)serialises with serde. Reading a
 value of the wrong shape is a `CoreError::SettingDecode`, never a silent default.
 
+### `downloads` (migration 0002)
+
+One row per task. `id` is the application UUID as hyphenated TEXT.
+
+| Column                                                             | Notes                                                                     |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| `status`                                                           | `CHECK` against the eight lifecycle states, indexed                       |
+| `paused_by_user`, `pause_note`                                     | why a download is paused (user vs. recovery)                              |
+| `kind`                                                             | `file` (Phase 1) or `media` (Phase 4)                                     |
+| `filename`, `destination_dir`, `file_path`                         | requested or detected name, folder, and final path reported by the engine |
+| `total_bytes`, `downloaded_bytes`, `speed_bps`                     | progress, written about every 5 s and on state changes                    |
+| `priority`, `connections`, `speed_limit_bps`, `checksum`           | per-download options (`checksum` as `algo=hex`)                           |
+| `error_code`, `error_message`                                      | set only in `failed`, e.g. `aria2:3`                                      |
+| `created_at` (indexed), `started_at`, `completed_at`, `updated_at` | RFC 3339 UTC                                                              |
+
+### `download_engine_refs` (migration 0002)
+
+`(download_id, engine)` primary key, plus a unique index on `(engine, engine_ref)`. Holds the aria2
+GID, which the app generates and stores _before_ calling aria2 (ADR 0006). `ON DELETE CASCADE`.
+
+### `download_sources` (migration 0002)
+
+`url`, `safe_headers` (a JSON array, `json_valid` check), `had_sensitive_headers`, `origin`
+(`manual` / `extension` / `playlist`), `page_url`. **Credentials headers are never stored.** Only the
+fact that they existed is recorded.
+
+### `download_history` (migration 0002)
+
+Append-only: `from_status`, `to_status`, `at`, `detail` (e.g. "paused by user", "engine restarted;
+resubmitted"). Indexed on `(download_id, at)`. Written in the same transaction as each status change.
+
 ## Planned tables
 
-Finalised in the phase that introduces them.
+| Table            | Phase | Purpose                                                                                      |
+| ---------------- | ----- | -------------------------------------------------------------------------------------------- |
+| `media_metadata` | 4/6   | ffprobe / yt-dlp metadata: title, duration, dimensions, codecs, thumbnail path, content hash |
+| `playlists`      | 5     | playlist header                                                                              |
+| `playlist_items` | 5     | entries and their selection and download state                                               |
 
-| Table                  | Phase | Purpose                                                           | Key columns                                                                                                                                                                                  |
-| ---------------------- | ----- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `downloads`            | 1     | one row per task, app UUID primary key                            | `id`, `status`, `kind`, `filename`, `destination_dir`, `total_bytes`, `downloaded_bytes`, `speed_bps`, `priority`, `error_code`, `error_message`, `created_at`, `started_at`, `completed_at` |
-| `download_engine_refs` | 1     | engine IDs (aria2 GID, yt-dlp job) kept apart from the domain row | `download_id` FK, `engine`, `engine_ref`, `active`                                                                                                                                           |
-| `download_sources`     | 1     | origin of a download, **no secrets**                              | `download_id` FK, `url`, `referrer`, `safe_headers` (JSON), `origin`, `page_url`                                                                                                             |
-| `download_history`     | 1     | append-only log of state transitions                              | `download_id` FK, `from_status`, `to_status`, `at`, `detail`                                                                                                                                 |
-| `media_metadata`       | 4/6   | ffprobe / yt-dlp metadata                                         | `download_id` FK, `title`, `duration_ms`, `width`, `height`, codecs, `thumbnail_path`, `content_hash`                                                                                        |
-| `playlists`            | 5     | playlist header                                                   | `id`, `source_url`, `title`, `extractor`                                                                                                                                                     |
-| `playlist_items`       | 5     | entries and their selection and download state                    | `playlist_id` FK, `position`, `entry_url`, `selected`, `download_id` FK                                                                                                                      |
-
-Planned indexes: `downloads(status)`, `downloads(created_at)`, `download_engine_refs(engine, engine_ref)`,
-`download_history(download_id, at)`, `playlist_items(playlist_id, position)`,
-`media_metadata(content_hash)`.
-
-Every status change writes the `downloads` row and its `download_history` row in one transaction.
+Planned indexes: `playlist_items(playlist_id, position)`, `media_metadata(content_hash)`.

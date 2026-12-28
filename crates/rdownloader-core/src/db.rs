@@ -78,6 +78,10 @@ impl Database {
 mod tests {
     use super::*;
 
+    fn latest_migration() -> i64 {
+        MIGRATOR.iter().map(|m| m.version).max().unwrap()
+    }
+
     #[tokio::test]
     async fn open_creates_file_and_applies_migrations() {
         let dir = tempfile::tempdir().unwrap();
@@ -86,7 +90,7 @@ mod tests {
         let db = Database::open(&path).await.unwrap();
 
         assert!(path.exists());
-        assert_eq!(db.schema_version().await.unwrap(), 1);
+        assert_eq!(db.schema_version().await.unwrap(), latest_migration());
         db.close().await;
     }
 
@@ -98,7 +102,7 @@ mod tests {
         Database::open(&path).await.unwrap().close().await;
         let db = Database::open(&path).await.unwrap();
 
-        assert_eq!(db.schema_version().await.unwrap(), 1);
+        assert_eq!(db.schema_version().await.unwrap(), latest_migration());
         db.close().await;
     }
 

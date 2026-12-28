@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE downloads SET\n                downloaded_bytes = ?2,\n                total_bytes = COALESCE(?3, total_bytes),\n                speed_bps = ?4,\n                file_path = COALESCE(?5, file_path),\n                filename = COALESCE(filename, ?6),\n                updated_at = ?7\n              WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "fd5e9d4070291608c44c7a6b32ac3c78f0a15ca4e8eb5b6e722abe5831a9e51f"
+}

@@ -30,7 +30,14 @@ type TaskStatus =
   | "failed"
   | "cancelled";
 
-type IpcErrorCode = "DATABASE" | "INVALID_STATE" | "INTERNAL";
+type IpcErrorCode =
+  | "DATABASE"
+  | "INVALID_STATE"
+  | "VALIDATION"
+  | "NOT_FOUND"
+  | "ENGINE_UNAVAILABLE"
+  | "ENGINE"
+  | "INTERNAL";
 type IpcError = { code: IpcErrorCode; message: string };
 
 type AppInfo = {
@@ -46,24 +53,53 @@ type AppInfo = {
 Allowed transitions (enforced by `TaskStatus::can_transition_to`; anything else is
 `IpcErrorCode.INVALID_STATE`):
 
-| From                     | To                                                           |
-| ------------------------ | ------------------------------------------------------------ |
-| `queued`                 | `extracting`, `downloading`, `paused`, `failed`, `cancelled` |
-| `extracting`             | `downloading`, `paused`, `failed`, `cancelled`               |
-| `downloading`            | `processing`, `completed`, `paused`, `failed`, `cancelled`   |
-| `processing`             | `completed`, `failed`, `cancelled`                           |
-| `paused`                 | `queued`, `extracting`, `downloading`, `failed`, `cancelled` |
-| `failed`                 | `queued` (retry)                                             |
-| `completed`, `cancelled` | — (terminal)                                                 |
+| From                     | To                                                                   |
+| ------------------------ | -------------------------------------------------------------------- |
+| `queued`                 | `extracting`, `downloading`, `paused`, `failed`, `cancelled`         |
+| `extracting`             | `queued`, `downloading`, `paused`, `failed`, `cancelled`             |
+| `downloading`            | `queued`, `processing`, `completed`, `paused`, `failed`, `cancelled` |
+| `processing`             | `completed`, `failed`, `cancelled`                                   |
+| `paused`                 | `queued`, `extracting`, `downloading`, `failed`, `cancelled`         |
+| `failed`                 | `queued` (retry)                                                     |
+| `completed`, `cancelled` | — (terminal)                                                         |
+
+`queued`/`extracting`/`downloading` → `queued` happens only when downloads are resubmitted after an
+engine restart (ADR 0006).
+
+### Download types
+
+`DownloadTask` is the common fields (`id`, `url`, `filename`, `destinationDir`, `filePath`,
+`totalBytes`, `downloadedBytes`, `origin`, `createdAt`, `startedAt`) intersected with a
+**discriminated union on `status`**. State-specific fields exist only in their state:
+`downloading` → `speedBps`, `connections`; `paused` → `byUser`, `note`; `failed` → `error {code,
+message}`; `completed` → `completedAt`. See `packages/shared/src/generated/` for the exact types.
 
 ## Commands
 
-| Command    | Args | Returns   | Since   |
-| ---------- | ---- | --------- | ------- |
-| `app_info` | —    | `AppInfo` | Phase 0 |
+| Command                                                                     | Args                              | Returns                         | Since |
+| --------------------------------------------------------------------------- | --------------------------------- | ------------------------------- | ----- |
+| `app_info`                                                                  | —                                 | `AppInfo`                       | 0     |
+| `list_downloads`                                                            | —                                 | `DownloadTask[]` (newest first) | 1     |
+| `add_download`                                                              | `{ request: AddDownloadRequest }` | `DownloadTask`                  | 1     |
+| `pause_download` / `resume_download` / `cancel_download` / `retry_download` | `{ id }`                          | `DownloadTask`                  | 1     |
+| `engine_health`                                                             | —                                 | `EngineHealth`                  | 1     |
+| `global_stats`                                                              | —                                 | `GlobalStats`                   | 1     |
+| `get_engine_settings`                                                       | —                                 | `EngineSettings`                | 1     |
+| `update_engine_settings`                                                    | `{ settings: EngineSettings }`    | `EngineSettings`                | 1     |
 
-Phase 1 adds the download commands (`add_download`, `pause_download`, `resume_download`,
-`cancel_download`, `list_downloads`, `global_stats`, settings) and progress/state events.
+`AddDownloadRequest`: `url` (http/https only), optional `filename` (a bare name; separators, `..` and
+control characters are rejected), `destinationDir` (an existing absolute folder; defaults to the
+setting, then the OS Downloads folder), `headers` (validated; `Authorization`/`Cookie`/`*token*`/
+`*auth*`… are kept in memory only), `checksum {algorithm, digest}`, `startPaused`, `connections`
+(1–16), `speedLimitBps`, `origin`.
+
+## Events
+
+| Event                  | Payload                                                                                                                 | When                                                                         |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `downloads://task`     | `DownloadTask`                                                                                                          | a download is created or changes state                                       |
+| `downloads://progress` | `{ updates: ProgressUpdate[], stats: GlobalStats }`                                                                     | about once a second while anything is in flight, plus one empty sample after |
+| `engine://health`      | `EngineHealth` (`starting` / `running {version}` / `restarting {attempt, reason}` / `unavailable {reason}` / `stopped`) | on change                                                                    |
 
 ## Native Messaging (Phase 3, outline)
 

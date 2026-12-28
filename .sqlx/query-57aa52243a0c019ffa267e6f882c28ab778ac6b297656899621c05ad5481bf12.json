@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT download_id FROM download_engine_refs WHERE engine = ?1 AND engine_ref = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "download_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_engine_refs",
+            "name": "download_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "57aa52243a0c019ffa267e6f882c28ab778ac6b297656899621c05ad5481bf12"
+}

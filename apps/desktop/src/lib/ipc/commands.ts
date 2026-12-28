@@ -1,4 +1,14 @@
-import { isIpcError, type AppInfo, type IpcError, type IpcErrorCode } from "@rdownloader/shared";
+import {
+  isIpcError,
+  type AddDownloadRequest,
+  type AppInfo,
+  type DownloadId,
+  type DownloadTask,
+  type EngineHealth,
+  type EngineSettings,
+  type IpcError,
+  type IpcErrorCode,
+} from "@rdownloader/shared";
 import { invoke } from "@tauri-apps/api/core";
 
 /**
@@ -35,4 +45,40 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 
 export function getAppInfo(): Promise<AppInfo> {
   return call<AppInfo>("app_info");
+}
+
+export function listDownloads(): Promise<DownloadTask[]> {
+  return call<DownloadTask[]>("list_downloads");
+}
+
+export function addDownload(request: AddDownloadRequest): Promise<DownloadTask> {
+  return call<DownloadTask>("add_download", { request });
+}
+
+export function pauseDownload(id: DownloadId): Promise<DownloadTask> {
+  return call<DownloadTask>("pause_download", { id });
+}
+
+export function resumeDownload(id: DownloadId): Promise<DownloadTask> {
+  return call<DownloadTask>("resume_download", { id });
+}
+
+export function cancelDownload(id: DownloadId): Promise<DownloadTask> {
+  return call<DownloadTask>("cancel_download", { id });
+}
+
+export function retryDownload(id: DownloadId): Promise<DownloadTask> {
+  return call<DownloadTask>("retry_download", { id });
+}
+
+export function getEngineHealth(): Promise<EngineHealth> {
+  return call<EngineHealth>("engine_health");
+}
+
+export function getEngineSettings(): Promise<EngineSettings> {
+  return call<EngineSettings>("get_engine_settings");
+}
+
+export function updateEngineSettings(settings: EngineSettings): Promise<EngineSettings> {
+  return call<EngineSettings>("update_engine_settings", { settings });
 }

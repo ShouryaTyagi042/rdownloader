@@ -3,16 +3,21 @@
 //! Commands are generic over the Tauri runtime so tests can drive them
 //! through Tauri's mock runtime with real IPC requests.
 
+use rdownloader_core::download::{AddDownloadRequest, DownloadId, DownloadTask, GlobalStats};
+use rdownloader_core::engine::EngineHealth;
+use rdownloader_core::engine_settings::EngineSettings;
 use rdownloader_core::ipc::{AppInfo, IpcError};
 use tauri::{AppHandle, Runtime, State};
 
 use crate::state::AppState;
 
+type CommandResult<T> = Result<T, IpcError>;
+
 #[tauri::command]
 pub async fn app_info<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AppState>,
-) -> Result<AppInfo, IpcError> {
+) -> CommandResult<AppInfo> {
     let package = app.package_info();
     Ok(AppInfo {
         name: package.name.clone(),
@@ -22,47 +27,246 @@ pub async fn app_info<R: Runtime>(
     })
 }
 
+#[tauri::command]
+pub async fn list_downloads(state: State<'_, AppState>) -> CommandResult<Vec<DownloadTask>> {
+    Ok(state.manager.list().await?)
+}
+
+#[tauri::command]
+pub async fn add_download(
+    state: State<'_, AppState>,
+    request: AddDownloadRequest,
+) -> CommandResult<DownloadTask> {
+    Ok(state.manager.add(request).await?)
+}
+
+#[tauri::command]
+pub async fn pause_download(
+    state: State<'_, AppState>,
+    id: DownloadId,
+) -> CommandResult<DownloadTask> {
+    Ok(state.manager.pause(id).await?)
+}
+
+#[tauri::command]
+pub async fn resume_download(
+    state: State<'_, AppState>,
+    id: DownloadId,
+) -> CommandResult<DownloadTask> {
+    Ok(state.manager.resume(id).await?)
+}
+
+#[tauri::command]
+pub async fn cancel_download(
+    state: State<'_, AppState>,
+    id: DownloadId,
+) -> CommandResult<DownloadTask> {
+    Ok(state.manager.cancel(id).await?)
+}
+
+#[tauri::command]
+pub async fn retry_download(
+    state: State<'_, AppState>,
+    id: DownloadId,
+) -> CommandResult<DownloadTask> {
+    Ok(state.manager.retry(id).await?)
+}
+
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)] // Tauri injects `State` by value
+pub fn engine_health(state: State<'_, AppState>) -> EngineHealth {
+    state.manager.health()
+}
+
+#[tauri::command]
+pub async fn global_stats(state: State<'_, AppState>) -> CommandResult<GlobalStats> {
+    Ok(state.manager.global_stats().await?)
+}
+
+#[tauri::command]
+pub async fn get_engine_settings(state: State<'_, AppState>) -> CommandResult<EngineSettings> {
+    Ok(state.manager.engine_settings().await?)
+}
+
+#[tauri::command]
+pub async fn update_engine_settings(
+    state: State<'_, AppState>,
+    settings: EngineSettings,
+) -> CommandResult<EngineSettings> {
+    Ok(state.manager.update_engine_settings(settings).await?)
+}
+
 #[cfg(test)]
 mod tests {
-    use rdownloader_core::Database;
+    use std::sync::Arc;
+
+    use rdownloader_core::engine_settings::EngineSettings;
+    use rdownloader_core::{Database, DownloadManager};
+    use rdownloader_engine_aria2::{Aria2Config, Aria2Engine};
+    use serde_json::{Value, json};
+    use tauri::WebviewWindow;
     use tauri::ipc::{CallbackFn, InvokeBody};
-    use tauri::test::{INVOKE_KEY, get_ipc_response, mock_builder, mock_context, noop_assets};
+    use tauri::test::{
+        INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context, noop_assets,
+    };
     use tauri::webview::InvokeRequest;
 
     use super::*;
 
-    #[test]
-    fn app_info_round_trips_over_ipc() {
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        db_path: std::path::PathBuf,
+        webview: WebviewWindow<MockRuntime>,
+    }
+
+    /// A mock-runtime app with real state. The engine points at a missing
+    /// aria2c, so it reports unavailable and downloads stay queued: the IPC
+    /// layer is exercised without network access or external binaries.
+    fn fixture() -> Fixture {
         let dir = tempfile::tempdir().unwrap();
         let db_path = dir.path().join("test.db");
-        let db = tauri::async_runtime::block_on(Database::open(&db_path)).unwrap();
+        let downloads = dir.path().join("downloads");
+        std::fs::create_dir(&downloads).unwrap();
+        let (db, manager) = tauri::async_runtime::block_on(async {
+            let db = Database::open(&db_path).await.unwrap();
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            let engine = Aria2Engine::start(
+                Aria2Config {
+                    binary: Some(dir.path().join("missing-aria2c")),
+                    run_dir: dir.path().join("run"),
+                    download_dir: downloads.clone(),
+                },
+                EngineSettings::default(),
+                tx,
+            );
+            let manager = DownloadManager::new(db.clone(), Arc::new(engine), downloads);
+            manager.start(rx);
+            (db, manager)
+        });
 
         let app = mock_builder()
-            .manage(AppState { db })
-            .invoke_handler(tauri::generate_handler![app_info])
+            .manage(AppState { db, manager })
+            .invoke_handler(tauri::generate_handler![
+                app_info,
+                list_downloads,
+                add_download,
+                pause_download,
+                get_engine_settings,
+                update_engine_settings,
+            ])
             .build(mock_context(noop_assets()))
             .unwrap();
         let webview = tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::default())
             .build()
             .unwrap();
+        Fixture {
+            _dir: dir,
+            db_path,
+            webview,
+        }
+    }
 
-        let response = get_ipc_response(
-            &webview,
+    fn invoke(
+        webview: &WebviewWindow<MockRuntime>,
+        cmd: &str,
+        args: Value,
+    ) -> Result<Value, Value> {
+        get_ipc_response(
+            webview,
             InvokeRequest {
-                cmd: "app_info".into(),
+                cmd: cmd.into(),
                 callback: CallbackFn(0),
                 error: CallbackFn(1),
                 url: "tauri://localhost".parse().unwrap(),
-                body: InvokeBody::default(),
+                body: InvokeBody::Json(args),
                 headers: tauri::http::HeaderMap::default(),
                 invoke_key: INVOKE_KEY.to_string(),
             },
         )
-        .expect("app_info should succeed");
+        .map(|r| r.deserialize::<Value>().unwrap())
+    }
 
-        let info: serde_json::Value = response.deserialize().unwrap();
-        assert_eq!(info["schemaVersion"], 1);
-        assert_eq!(info["databasePath"], db_path.display().to_string());
-        assert!(info["version"].is_string());
+    #[test]
+    fn app_info_round_trips_over_ipc() {
+        let f = fixture();
+        let info = invoke(&f.webview, "app_info", json!({})).unwrap();
+        assert_eq!(
+            info["schemaVersion"],
+            rdownloader_core::db::MIGRATOR
+                .iter()
+                .map(|m| m.version)
+                .max()
+                .unwrap()
+        );
+        assert_eq!(info["databasePath"], f.db_path.display().to_string());
+    }
+
+    #[test]
+    fn add_and_list_downloads_over_ipc() {
+        let f = fixture();
+        let task = invoke(
+            &f.webview,
+            "add_download",
+            json!({ "request": { "url": "https://example.com/file.zip", "filename": "file.zip" } }),
+        )
+        .unwrap();
+        assert_eq!(task["status"], "queued");
+        assert_eq!(task["filename"], "file.zip");
+        assert_eq!(task["id"].as_str().unwrap().len(), 36);
+
+        let list = invoke(&f.webview, "list_downloads", json!({})).unwrap();
+        assert_eq!(list.as_array().unwrap().len(), 1);
+        assert_eq!(list[0]["id"], task["id"]);
+
+        let paused = invoke(&f.webview, "pause_download", json!({ "id": task["id"] })).unwrap();
+        assert_eq!(paused["status"], "paused");
+        assert_eq!(paused["byUser"], true);
+    }
+
+    #[test]
+    fn validation_errors_carry_a_machine_code() {
+        let f = fixture();
+        let err = invoke(
+            &f.webview,
+            "add_download",
+            json!({ "request": { "url": "file:///etc/passwd" } }),
+        )
+        .unwrap_err();
+        assert_eq!(err["code"], "VALIDATION");
+    }
+
+    #[test]
+    fn unknown_ids_are_not_found() {
+        let f = fixture();
+        let err = invoke(
+            &f.webview,
+            "pause_download",
+            json!({ "id": "00000000-0000-4000-8000-000000000000" }),
+        )
+        .unwrap_err();
+        assert_eq!(err["code"], "NOT_FOUND");
+    }
+
+    #[test]
+    fn engine_settings_round_trip_over_ipc() {
+        let f = fixture();
+        let mut settings = invoke(&f.webview, "get_engine_settings", json!({})).unwrap();
+        settings["maxConcurrentDownloads"] = json!(7);
+        let saved = invoke(
+            &f.webview,
+            "update_engine_settings",
+            json!({ "settings": settings }),
+        )
+        .unwrap();
+        assert_eq!(saved["maxConcurrentDownloads"], 7);
+
+        settings["maxConcurrentDownloads"] = json!(0);
+        let err = invoke(
+            &f.webview,
+            "update_engine_settings",
+            json!({ "settings": settings }),
+        )
+        .unwrap_err();
+        assert_eq!(err["code"], "VALIDATION");
     }
 }

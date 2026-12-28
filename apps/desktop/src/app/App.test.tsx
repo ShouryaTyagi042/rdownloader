@@ -2,25 +2,16 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type * as Commands from "@/lib/ipc/commands";
-import { getAppInfo } from "@/lib/ipc/commands";
+import { installBackend } from "@/test/backend";
 
 import { App } from "./App";
 
-// The shell is tested without a Tauri backend: only the IPC boundary is
-// replaced, so everything above it runs for real.
-vi.mock("@/lib/ipc/commands", async (importOriginal) => ({
-  ...(await importOriginal<typeof Commands>()),
-  getAppInfo: vi.fn(),
-}));
+// Only the IPC boundary is replaced; everything above it runs for real.
+vi.mock("@/lib/ipc/commands");
+vi.mock("@/lib/ipc/events");
 
 beforeEach(() => {
-  vi.mocked(getAppInfo).mockResolvedValue({
-    name: "RDownloader",
-    version: "0.1.0",
-    databasePath: "/data/rdownloader.db",
-    schemaVersion: 1,
-  });
+  installBackend();
 });
 
 function navItem(name: string) {
@@ -28,10 +19,10 @@ function navItem(name: string) {
 }
 
 describe("App shell", () => {
-  it("opens on Downloads with the honest empty state", () => {
+  it("opens on Downloads and shows the empty state once loaded", async () => {
     render(<App />);
     expect(screen.getByRole("heading", { level: 1, name: "Downloads" })).toBeInTheDocument();
-    expect(screen.getByText("No downloads yet")).toBeInTheDocument();
+    expect(await screen.findByText("No downloads yet")).toBeInTheDocument();
     expect(navItem("Downloads")).toHaveAttribute("aria-current", "page");
   });
 

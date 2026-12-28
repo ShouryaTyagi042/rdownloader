@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO downloads (id, status, paused_by_user, filename, destination_dir,\n                connections, speed_limit_bps, checksum, created_at, updated_at)\n              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "b7c1aa8c43c646cc0b16abd1edb3ca43205ccf571a7dc008b57349be3e84dc5b"
+}

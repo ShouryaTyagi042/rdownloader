@@ -1,8 +1,11 @@
+import { useEffect } from "react";
+
 import { CaptureScreen } from "@/features/capture/CaptureScreen";
 import { DownloadsScreen } from "@/features/downloads/DownloadsScreen";
 import { HistoryScreen } from "@/features/history/HistoryScreen";
 import { LibraryScreen } from "@/features/library/LibraryScreen";
 import { SettingsScreen } from "@/features/settings/SettingsScreen";
+import { useDownloadsStore } from "@/stores/downloads-store";
 import { useNavigationStore } from "@/stores/navigation-store";
 
 import type { ViewId } from "./navigation";
@@ -19,6 +22,10 @@ const SCREENS: Record<ViewId, () => React.JSX.Element> = {
 
 export function App() {
   useViewShortcuts();
+  const initDownloads = useDownloadsStore((s) => s.init);
+  useEffect(() => {
+    void initDownloads();
+  }, [initDownloads]);
   const view = useNavigationStore((state) => state.view);
   const Screen = SCREENS[view];
 

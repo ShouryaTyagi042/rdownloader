@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO download_engine_refs (download_id, engine, engine_ref, created_at)\n              VALUES (?1, ?2, ?3, ?4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "a884a52c9ea53604b14631902d5425ed24e4447f2cdc114971b479f48d68a7e4"
+}

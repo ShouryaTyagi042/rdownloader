@@ -1,0 +1,164 @@
+import type { DownloadTask } from "@rdownloader/shared";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Loader2,
+  Pause,
+  Play,
+  RotateCw,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import { useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
+import {
+  estimateSeconds,
+  formatBytes,
+  formatDuration,
+  formatSpeed,
+  progressRatio,
+} from "@/lib/format";
+import { toIpcError } from "@/lib/ipc/commands";
+import { cn } from "@/lib/utils";
+
+import { availableActions, displayName, type DownloadAction } from "./model";
+
+const ACTION_META: Record<DownloadAction, { label: string; icon: LucideIcon }> = {
+  pause: { label: "Pause", icon: Pause },
+  resume: { label: "Resume", icon: Play },
+  cancel: { label: "Cancel", icon: X },
+  retry: { label: "Retry", icon: RotateCw },
+};
+
+const STATUS_LABEL: Record<DownloadTask["status"], string> = {
+  queued: "Queued",
+  extracting: "Extracting",
+  downloading: "Downloading",
+  processing: "Processing",
+  completed: "Completed",
+  paused: "Paused",
+  failed: "Failed",
+  cancelled: "Cancelled",
+};
+
+function sizeText(task: DownloadTask): string {
+  if (task.totalBytes === null) {
+    return task.downloadedBytes > 0 ? formatBytes(task.downloadedBytes) : "Size unknown";
+  }
+  if (task.status === "completed") return formatBytes(task.totalBytes);
+  return `${formatBytes(task.downloadedBytes)} of ${formatBytes(task.totalBytes)}`;
+}
+
+function details(task: DownloadTask): string[] {
+  const parts = [STATUS_LABEL[task.status], sizeText(task)];
+  if (task.status === "downloading") {
+    parts.push(formatSpeed(task.speedBps));
+    const eta = estimateSeconds(task.downloadedBytes, task.totalBytes, task.speedBps);
+    if (eta !== undefined) parts.push(`${formatDuration(eta)} left`);
+  }
+  return parts;
+}
+
+interface DownloadRowProps {
+  task: DownloadTask;
+  onAction: (action: DownloadAction, id: string) => Promise<void>;
+}
+
+export function DownloadRow({ task, onAction }: DownloadRowProps) {
+  const [pending, setPending] = useState<DownloadAction | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const name = displayName(task);
+  const ratio =
+    task.status === "completed" ? 1 : progressRatio(task.downloadedBytes, task.totalBytes);
+  const showBar = task.status !== "completed" && task.status !== "cancelled";
+
+  async function run(action: DownloadAction) {
+    setPending(action);
+    setActionError(null);
+    try {
+      await onAction(action, task.id);
+    } catch (error) {
+      setActionError(toIpcError(error).message);
+    } finally {
+      setPending(null);
+    }
+  }
+
+  return (
+    <li className="group flex items-center gap-4 px-8 py-3 transition-colors hover:bg-accent/30">
+      <StatusIcon task={task} />
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <div className="flex items-baseline justify-between gap-4">
+          <p className="truncate text-sm font-medium" title={task.url}>
+            {name}
+          </p>
+          {task.status === "downloading" && ratio !== undefined ? (
+            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+              {Math.round(ratio * 100)}%
+            </span>
+          ) : null}
+        </div>
+        {showBar ? (
+          <Progress
+            value={task.status === "queued" ? 0 : ratio}
+            label={`${name} progress`}
+            tone={
+              task.status === "failed" ? "error" : task.status === "paused" ? "muted" : "default"
+            }
+          />
+        ) : null}
+        <p className="text-xs text-muted-foreground tabular-nums">{details(task).join(" · ")}</p>
+        {task.status === "failed" ? (
+          <p className="selectable text-xs text-destructive">{task.error.message}</p>
+        ) : null}
+        {task.status === "paused" && task.note ? (
+          <p className="text-xs text-muted-foreground">{task.note}</p>
+        ) : null}
+        {actionError ? (
+          <p role="alert" className="text-xs text-destructive">
+            {actionError}
+          </p>
+        ) : null}
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        {availableActions(task).map((action) => {
+          const { label, icon: Icon } = ACTION_META[action];
+          return (
+            <Button
+              key={action}
+              variant="ghost"
+              size="icon"
+              aria-label={`${label} ${name}`}
+              title={label}
+              disabled={pending !== null}
+              onClick={() => void run(action)}
+            >
+              {pending === action ? <Loader2 className="animate-spin" /> : <Icon />}
+            </Button>
+          );
+        })}
+      </div>
+    </li>
+  );
+}
+
+function StatusIcon({ task }: { task: DownloadTask }) {
+  const base = "size-4 shrink-0";
+  switch (task.status) {
+    case "completed":
+      return <CheckCircle2 aria-hidden className={cn(base, "text-primary")} />;
+    case "failed":
+      return <AlertCircle aria-hidden className={cn(base, "text-destructive")} />;
+    case "paused":
+      return <Pause aria-hidden className={cn(base, "text-muted-foreground")} />;
+    case "cancelled":
+      return <X aria-hidden className={cn(base, "text-muted-foreground")} />;
+    case "queued":
+    case "extracting":
+    case "downloading":
+    case "processing":
+      return <Loader2 aria-hidden className={cn(base, "animate-spin text-muted-foreground")} />;
+  }
+}

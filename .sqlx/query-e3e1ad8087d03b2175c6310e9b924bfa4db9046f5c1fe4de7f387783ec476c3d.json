@@ -1,0 +1,290 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT d.id AS \"id!\", d.status, d.paused_by_user, d.pause_note, d.filename,\n                d.destination_dir, d.file_path, d.total_bytes, d.downloaded_bytes, d.speed_bps,\n                d.connections, d.speed_limit_bps, d.checksum, d.error_code, d.error_message,\n                d.created_at AS \"created_at: DateTime<Utc>\",\n                d.started_at AS \"started_at: DateTime<Utc>\",\n                d.completed_at AS \"completed_at: DateTime<Utc>\",\n                s.url, s.safe_headers, s.had_sensitive_headers, s.origin,\n                r.engine_ref AS \"engine_ref?\"\n              FROM downloads d\n              JOIN download_sources s ON s.download_id = d.id\n              LEFT JOIN download_engine_refs r ON r.download_id = d.id AND r.engine = 'aria2'\n              WHERE ?1 IS NULL OR d.id = ?1\n              ORDER BY d.created_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "status",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "paused_by_user",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "paused_by_user"
+          }
+        }
+      },
+      {
+        "name": "pause_note",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "pause_note"
+          }
+        }
+      },
+      {
+        "name": "filename",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "filename"
+          }
+        }
+      },
+      {
+        "name": "destination_dir",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "destination_dir"
+          }
+        }
+      },
+      {
+        "name": "file_path",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "file_path"
+          }
+        }
+      },
+      {
+        "name": "total_bytes",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "total_bytes"
+          }
+        }
+      },
+      {
+        "name": "downloaded_bytes",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "downloaded_bytes"
+          }
+        }
+      },
+      {
+        "name": "speed_bps",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "speed_bps"
+          }
+        }
+      },
+      {
+        "name": "connections",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "connections"
+          }
+        }
+      },
+      {
+        "name": "speed_limit_bps",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "speed_limit_bps"
+          }
+        }
+      },
+      {
+        "name": "checksum",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "checksum"
+          }
+        }
+      },
+      {
+        "name": "error_code",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "error_code"
+          }
+        }
+      },
+      {
+        "name": "error_message",
+        "ordinal": 14,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "error_message"
+          }
+        }
+      },
+      {
+        "name": "created_at: DateTime<Utc>",
+        "ordinal": 15,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "started_at: DateTime<Utc>",
+        "ordinal": 16,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "name": "completed_at: DateTime<Utc>",
+        "ordinal": 17,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "completed_at"
+          }
+        }
+      },
+      {
+        "name": "url",
+        "ordinal": 18,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_sources",
+            "name": "url"
+          }
+        }
+      },
+      {
+        "name": "safe_headers",
+        "ordinal": 19,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_sources",
+            "name": "safe_headers"
+          }
+        }
+      },
+      {
+        "name": "had_sensitive_headers",
+        "ordinal": 20,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "download_sources",
+            "name": "had_sensitive_headers"
+          }
+        }
+      },
+      {
+        "name": "origin",
+        "ordinal": 21,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_sources",
+            "name": "origin"
+          }
+        }
+      },
+      {
+        "name": "engine_ref?",
+        "ordinal": 22,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_engine_refs",
+            "name": "engine_ref"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "e3e1ad8087d03b2175c6310e9b924bfa4db9046f5c1fe4de7f387783ec476c3d"
+}

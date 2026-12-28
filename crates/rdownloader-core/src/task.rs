@@ -10,8 +10,9 @@ use ts_rs::TS;
 /// ```
 /// plus `paused`, `failed` and `cancelled`. Allowed moves are defined in
 /// [`TaskStatus::can_transition_to`]; anything else is an error.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS, sqlx::Type)]
 #[serde(rename_all = "camelCase")]
+#[sqlx(type_name = "TEXT", rename_all = "lowercase")]
 #[ts(export)]
 pub enum TaskStatus {
     Queued,
@@ -60,7 +61,9 @@ impl TaskStatus {
 
     /// The transition table. Direct downloads skip `extracting`, and
     /// `processing` only happens when post-processing is needed, so both are
-    /// optional steps rather than mandatory stops.
+    /// optional steps rather than mandatory stops. `extracting`/`downloading`
+    /// may fall back to `queued` when an engine restarts and the download is
+    /// resubmitted.
     #[must_use]
     pub const fn can_transition_to(self, next: Self) -> bool {
         use TaskStatus::{
@@ -71,12 +74,13 @@ impl TaskStatus {
             (
                 Queued,
                 Extracting | Downloading | Paused | Failed | Cancelled
-            ) | (Extracting, Downloading | Paused | Failed | Cancelled)
-                | (
-                    Downloading,
-                    Processing | Completed | Paused | Failed | Cancelled
-                )
-                | (Processing, Completed | Failed | Cancelled)
+            ) | (
+                Extracting,
+                Queued | Downloading | Paused | Failed | Cancelled
+            ) | (
+                Downloading,
+                Queued | Processing | Completed | Paused | Failed | Cancelled
+            ) | (Processing, Completed | Failed | Cancelled)
                 | (
                     Paused,
                     Queued | Extracting | Downloading | Failed | Cancelled
@@ -126,10 +130,12 @@ mod tests {
         (Queued, Paused),
         (Queued, Failed),
         (Queued, Cancelled),
+        (Extracting, Queued),
         (Extracting, Downloading),
         (Extracting, Paused),
         (Extracting, Failed),
         (Extracting, Cancelled),
+        (Downloading, Queued),
         (Downloading, Processing),
         (Downloading, Completed),
         (Downloading, Paused),

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO download_history (download_id, from_status, to_status, at, detail)\n              VALUES (?1, NULL, ?2, ?3, 'created')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "048256bf546f079889c8a147cb274679c64d9e438d1815567b6265116824ca2e"
+}

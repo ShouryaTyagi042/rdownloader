@@ -31,34 +31,44 @@ built now and marks what later phases add. The full phase plan is in
                        Local filesystem + SQLite (per-user app data dir)
 ```
 
-## What exists after Phase 0
+## What exists after Phase 1
 
 ```text
-apps/desktop/src (React)
-   └─ lib/ipc/commands.ts ── invoke("app_info") ──► src-tauri/src/commands.rs
-                                                        │
-                                                        ▼
-                                          rdownloader-core
-                                            ├─ db.rs        SQLite pool, WAL, FKs, migrations
-                                            ├─ settings.rs  typed JSON key/value repository
-                                            ├─ task.rs      TaskStatus + transition table
-                                            ├─ ipc.rs       AppInfo, IpcError (→ TS via ts-rs)
-                                            └─ error.rs     CoreError
+React UI ── lib/ipc/commands.ts ──invoke──► src-tauri/commands.rs ──► DownloadManager
+   ▲            lib/ipc/events.ts ◄──emit── forward_events ◄── broadcast ┘   │
+   │                                                                          │ async lock
+   └─ stores/downloads-store.ts (pure model in features/downloads/model.ts)   ▼
+                                     DownloadRepository (SQLite) ◄── TaskStatus table
+                                                                          │
+                                         Arc<dyn DownloadEngine> = Aria2Engine
+                                           ├─ supervise(): launch → Ready → wait/exit → backoff
+                                           ├─ RpcClient (WebSocket, token, notifications)
+                                           └─ aria2c (127.0.0.1, secret, stop-with-process)
 ```
 
-- **Startup** (`src-tauri/src/lib.rs`): initialise `tracing` → resolve the app data dir through Tauri
-  (never a hardcoded path) → open SQLite and run embedded migrations → register `AppState`.
-- **Shutdown**: `RunEvent::Exit` calls `AppState::shutdown`, which closes the pool. Phase 1 extends
-  this to stop aria2. Known gap: SIGTERM/SIGINT end the process without `RunEvent::Exit`. Phase 1 must
-  add signal handling before it owns a child process.
-- **UI**: a five-section shell (Downloads, Media Capture, Library, History, Settings). Navigation state
-  lives in a Zustand store, and backend calls go through `lib/ipc/commands.ts`, never `invoke` directly.
-  Screens without functionality yet show honest empty states. There is no mock data in production code.
+- **Startup** (`src-tauri/src/state.rs`):
+  1. Resolve the app data and Downloads folders through Tauri.
+  2. Open SQLite and migrate.
+  3. Read the engine settings.
+  4. Start `Aria2Engine` (supervisor) and `DownloadManager` (event loop + progress loop).
+  5. On `EngineEvent::Ready`, the manager **resubmits unfinished downloads**, so they resume automatically.
+- **A download:**
+  1. Validate the request.
+  2. Generate the UUID and GID.
+  3. Persist (`downloads`, `download_sources`, `download_engine_refs`, `download_history` in one transaction).
+  4. `aria2.addUri` with `gid`.
+  5. aria2 notifications drive `queued → downloading → completed|failed`.
+  6. A once-a-second `tellActive` poll (only while in flight) feeds live progress.
+- **Shutdown:**
+  - SIGTERM, Ctrl-C or a normal quit all reach `RunEvent::Exit` → stop the manager loops → save progress → aria2 `forcePauseAll` → SIGTERM → close the DB.
+  - If the app is killed, aria2 exits on its own (`stop-with-process`).
+- **UI:** the Downloads screen shows live progress, speed, ETA, size and state-specific actions, plus an engine-health banner and an add form. Settings has an engine settings form.
 
 ## Crate and package boundaries
 
 ```text
-src-tauri ──► rdownloader-core ◄── rdownloader-engine-aria2   [Phase 1]
+src-tauri ──► rdownloader-core ◄── rdownloader-engine-aria2   (Phase 1, done)
+    └──────────────────────────────► rdownloader-engine-aria2   (wired in at startup)
     │                         ◄── rdownloader-engine-ytdlp   [Phase 4]
     └──────────────► rdownloader-protocol ◄── rdownloader-host [Phase 3]
 
@@ -86,13 +96,18 @@ compile-time-checked macros in offline mode: `.sqlx/` is committed, `SQLX_OFFLIN
 `.cargo/config.toml`, and `pnpm db:prepare` regenerates it. See
 [`database-schema.md`](database-schema.md).
 
-## Security posture (Phase 0)
+## Security posture
 
 - Tauri capabilities grant the main window only `core:app`, `core:event` and `core:window` defaults.
 - A strict CSP (`default-src 'self'`, IPC origins only for `connect-src`).
 - `unsafe_code = "forbid"` across the workspace.
-- No network listeners. Later phases keep it that way: aria2 RPC binds to loopback with a secret,
-  and the extension bridge uses a local socket, not HTTP.
+- The only listener is aria2's RPC: loopback only, with a 256-bit secret held in a 0600 file that is
+  deleted right after start (ADR 0005). The Phase 3 extension bridge will use a local socket, not HTTP.
+- Every download request is validated before it reaches SQLite or aria2: http/https only, bare file
+  names, existing absolute folders, header names and values (no CR/LF), and checksum format.
+  Credentials headers are never persisted.
+- Cancel deletes only the engine-reported file and its `.aria2` file, and only when they sit inside the
+  download's destination folder.
 
 ## Key decisions
 
@@ -102,3 +117,5 @@ Recorded as ADRs in [`adr/`](adr/):
 2. [Domain core crate without Tauri](adr/0002-core-crate-without-tauri.md)
 3. [ts-rs for Rust → TS types](adr/0003-ts-rs-for-shared-types.md)
 4. [SQLx compile-time queries in offline mode](adr/0004-sqlx-offline-mode.md)
+5. [aria2 process, RPC security and shutdown](adr/0005-aria2-process-and-rpc.md)
+6. [The database is the source of truth; the app owns engine IDs](adr/0006-database-is-source-of-truth.md)

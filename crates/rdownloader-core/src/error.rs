@@ -1,4 +1,7 @@
+use crate::download::DownloadId;
+use crate::engine::EngineError;
 use crate::task::InvalidTransition;
+use crate::validation::ValidationError;
 
 /// Every failure the core can report. Callers match on the variant rather
 /// than parsing messages.
@@ -9,6 +12,9 @@ pub enum CoreError {
 
     #[error("database migration failed: {0}")]
     Migration(#[from] sqlx::migrate::MigrateError),
+
+    #[error("stored data is inconsistent: {0}")]
+    Corrupt(String),
 
     #[error("setting `{key}` holds a value of the wrong shape: {source}")]
     SettingDecode {
@@ -26,6 +32,15 @@ pub enum CoreError {
 
     #[error(transparent)]
     InvalidTransition(#[from] InvalidTransition),
+
+    #[error(transparent)]
+    Validation(#[from] ValidationError),
+
+    #[error("download {0} does not exist")]
+    NotFound(DownloadId),
+
+    #[error(transparent)]
+    Engine(#[from] EngineError),
 }
 
 pub type Result<T, E = CoreError> = std::result::Result<T, E>;

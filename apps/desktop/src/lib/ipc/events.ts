@@ -1,0 +1,27 @@
+import {
+  EVENTS,
+  type DownloadTask,
+  type EngineHealth,
+  type ProgressEvent,
+} from "@rdownloader/shared";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+
+/** Typed subscriptions to backend events. Each returns an unsubscribe function. */
+
+export function onTaskChanged(handler: (task: DownloadTask) => void): Promise<UnlistenFn> {
+  return listen<DownloadTask>(EVENTS.task, (event) => {
+    handler(event.payload);
+  });
+}
+
+export function onProgress(handler: (progress: ProgressEvent) => void): Promise<UnlistenFn> {
+  return listen<ProgressEvent>(EVENTS.progress, (event) => {
+    handler(event.payload);
+  });
+}
+
+export function onEngineHealth(handler: (health: EngineHealth) => void): Promise<UnlistenFn> {
+  return listen<EngineHealth>(EVENTS.engine, (event) => {
+    handler(event.payload);
+  });
+}

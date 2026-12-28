@@ -5,12 +5,19 @@
 //! The desktop crate wires these pieces into the application.
 
 pub mod db;
+pub mod download;
+pub mod engine;
+pub mod engine_settings;
 pub mod error;
 pub mod ipc;
+pub mod manager;
+pub mod repository;
 pub mod settings;
 pub mod task;
+pub mod validation;
 
 pub use db::Database;
 pub use error::{CoreError, Result};
+pub use manager::{DownloadManager, ManagerEvent};
 pub use settings::SettingsRepository;
 pub use task::{InvalidTransition, TaskStatus};
