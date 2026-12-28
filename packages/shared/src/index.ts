@@ -1,4 +1,15 @@
 export type { AddDownloadRequest } from "./generated/AddDownloadRequest";
+export type { AudioFormat } from "./generated/AudioFormat";
+export type { DownloadKind } from "./generated/DownloadKind";
+export type { ExtractionErrorKind } from "./generated/ExtractionErrorKind";
+export type { FormatKind } from "./generated/FormatKind";
+export type { MediaExtractionResult } from "./generated/MediaExtractionResult";
+export type { MediaFormat } from "./generated/MediaFormat";
+export type { MediaInfo } from "./generated/MediaInfo";
+export type { MediaSelection } from "./generated/MediaSelection";
+export type { PlaylistEntry } from "./generated/PlaylistEntry";
+export type { PlaylistInfo } from "./generated/PlaylistInfo";
+export type { SubtitleTrack } from "./generated/SubtitleTrack";
 export type { AppInfo } from "./generated/AppInfo";
 export type { Checksum } from "./generated/Checksum";
 export type { ChecksumAlgorithm } from "./generated/ChecksumAlgorithm";

@@ -53,32 +53,26 @@ function put(task: DownloadTask): DownloadTask {
 }
 
 function base(task: DownloadTask) {
-  const {
-    id,
-    url,
-    filename,
-    destinationDir,
-    filePath,
-    totalBytes,
-    downloadedBytes,
-    origin,
-    createdAt,
-    startedAt,
-    priority,
-  } = task;
-  return {
-    id,
-    url,
-    filename,
-    destinationDir,
-    filePath,
-    totalBytes,
-    downloadedBytes,
-    origin,
-    createdAt,
-    startedAt,
-    priority,
-  };
+  const keys = [
+    "id",
+    "url",
+    "filename",
+    "destinationDir",
+    "filePath",
+    "totalBytes",
+    "downloadedBytes",
+    "origin",
+    "createdAt",
+    "startedAt",
+    "priority",
+    "kind",
+    "title",
+    "thumbnail",
+  ] as const;
+  return Object.fromEntries(keys.map((k) => [k, task[k]])) as Pick<
+    DownloadTask,
+    (typeof keys)[number]
+  >;
 }
 
 function add(request: AddDownloadRequest): DownloadTask {
@@ -106,11 +100,17 @@ function add(request: AddDownloadRequest): DownloadTask {
     createdAt: new Date(Date.UTC(2026, 11, 28, 10, 0, seq)).toISOString(),
     startedAt: null,
     priority,
+    kind: "file",
+    title: null,
+    thumbnail: null,
   } as const;
+  const media = request.media
+    ? { kind: "media" as const, title: request.mediaInfo?.title ?? null, thumbnail: null }
+    : {};
   return put(
     request.startPaused
-      ? { ...common, status: "paused", byUser: true, note: null }
-      : { ...common, status: "queued" },
+      ? { ...common, ...media, status: "paused", byUser: true, note: null }
+      : { ...common, ...media, status: "queued" },
   );
 }
 
@@ -181,6 +181,55 @@ function handle(cmd: string, args: Args): unknown {
     case "reveal_download":
       if (get(args).status !== "completed") fail("INVALID_STATE", "download is not completed");
       return null;
+    case "media_health":
+      return { state: "running", version: "2026.12.12 (e2e fake)" };
+    case "extract_media": {
+      const url = String(args.url);
+      if (!url.includes("video.example")) {
+        // Same shape as the backend's EXTRACTION error.
+        fail("EXTRACTION", "This site or link isn't supported for media extraction.");
+      }
+      return {
+        title: "Sintel",
+        thumbnail: null,
+        duration: 888,
+        webpageUrl: url,
+        extractor: "Example",
+        uploader: "Blender",
+        formats: [
+          {
+            id: "140",
+            kind: "audioOnly",
+            ext: "m4a",
+            width: null,
+            height: null,
+            fps: null,
+            vcodec: null,
+            acodec: "mp4a.40.2",
+            tbr: 128,
+            filesize: 14000000,
+            filesizeIsEstimate: false,
+            note: null,
+          },
+          {
+            id: "137",
+            kind: "videoOnly",
+            ext: "mp4",
+            width: 1920,
+            height: 1080,
+            fps: 24,
+            vcodec: "avc1.640028",
+            acodec: null,
+            tbr: 3000,
+            filesize: 330000000,
+            filesizeIsEstimate: false,
+            note: null,
+          },
+        ],
+        subtitles: [{ language: "en", name: "English", automatic: false }],
+        playlist: null,
+      };
+    }
     case "plugin:dialog|open":
       return "/Users/e2e/Picked Folder";
     default:

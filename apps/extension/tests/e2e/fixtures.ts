@@ -60,10 +60,22 @@ export async function startSite(dir: string): Promise<{ server: Server; origin: 
 }
 
 /** The headless RDownloader backend (database, aria2, bridge). */
-export async function startApp(dataDir: string, bridgeDir: string): Promise<ChildProcess> {
-  const child = spawn(HEADLESS_BIN, [], {
+export type App = ReturnType<typeof spawnHeadless> & { captures: string[] };
+
+function spawnHeadless(dataDir: string, bridgeDir: string) {
+  return spawn(HEADLESS_BIN, [], {
     env: { ...process.env, RDOWNLOADER_DATA_DIR: dataDir, RDOWNLOADER_BRIDGE_DIR: bridgeDir },
     stdio: ["ignore", "pipe", "inherit"],
+  });
+}
+
+export async function startApp(dataDir: string, bridgeDir: string): Promise<App> {
+  const child: App = Object.assign(spawnHeadless(dataDir, bridgeDir), { captures: [] as string[] });
+  child.stdout.on("data", (chunk: Buffer) => {
+    for (const line of chunk.toString().split("\n")) {
+      const url = /^RDOWNLOADER_CAPTURE (.+)$/.exec(line)?.[1];
+      if (url) child.captures.push(url);
+    }
   });
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => {

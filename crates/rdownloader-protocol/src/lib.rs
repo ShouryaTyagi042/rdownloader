@@ -14,7 +14,7 @@ pub mod reply;
 pub mod request;
 
 pub use reply::{ErrorBody, Reply, error_codes};
-pub use request::{AddDownload, Command, Request, parse_request};
+pub use request::{AddDownload, CaptureMedia, Command, Request, parse_request};
 
 /// Bumped on incompatible changes; checked during the socket handshake.
 pub const PROTOCOL_VERSION: u32 = 1;

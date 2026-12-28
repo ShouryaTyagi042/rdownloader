@@ -16,15 +16,17 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
 
-use crate::dispatch::{dispatch, event_reply};
+use crate::dispatch::{CaptureHook, dispatch, event_reply};
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct BridgeConfig {
     /// Private folder for the socket and token (see `paths::bridge_dir`).
     pub dir: PathBuf,
     pub app_version: String,
+    /// Opens a URL in the app's Media Capture screen (`captureMedia`).
+    pub on_capture: Option<CaptureHook>,
 }
 
 /// A running bridge. Call [`Bridge::shutdown`] to stop it and remove its files.
@@ -59,6 +61,7 @@ impl Bridge {
             token,
             manager,
             config.app_version,
+            config.on_capture,
             shutdown_rx,
         ));
         Ok(Self {
@@ -89,15 +92,22 @@ async fn accept(
     token: String,
     manager: DownloadManager,
     app_version: String,
+    on_capture: Option<CaptureHook>,
     mut shutdown: watch::Receiver<bool>,
 ) {
     loop {
         tokio::select! {
             result = listener.accept() => match result {
                 Ok((stream, _)) => {
-                    let ctx = (token.clone(), manager.clone(), app_version.clone(), shutdown.clone());
+                    let ctx = Ctx {
+                        token: token.clone(),
+                        manager: manager.clone(),
+                        app_version: app_version.clone(),
+                        on_capture: on_capture.clone(),
+                    };
+                    let shutdown = shutdown.clone();
                     tokio::spawn(async move {
-                        if let Err(e) = connection(stream, ctx.0, ctx.1, ctx.2, ctx.3).await {
+                        if let Err(e) = connection(stream, ctx, shutdown).await {
                             tracing::debug!(error = %e, "bridge connection ended");
                         }
                     });
@@ -109,13 +119,25 @@ async fn accept(
     }
 }
 
-async fn connection(
-    stream: UnixStream,
+/// Per-connection context.
+struct Ctx {
     token: String,
     manager: DownloadManager,
     app_version: String,
+    on_capture: Option<CaptureHook>,
+}
+
+async fn connection(
+    stream: UnixStream,
+    ctx: Ctx,
     mut shutdown: watch::Receiver<bool>,
 ) -> io::Result<()> {
+    let Ctx {
+        token,
+        manager,
+        app_version,
+        on_capture,
+    } = ctx;
     let peer = stream.peer_cred()?;
     if peer.uid() != nix::unistd::getuid().as_raw() {
         tracing::warn!(
@@ -182,16 +204,17 @@ async fn connection(
                 out_tx.clone(),
             )));
         }
-        let reply = match dispatch(&manager, &app_version, request.command).await {
-            Ok(payload) => Reply::Result {
-                id: request.id,
-                payload,
-            },
-            Err(error) => Reply::Error {
-                id: Some(request.id),
-                error,
-            },
-        };
+        let reply =
+            match dispatch(&manager, &app_version, on_capture.as_ref(), request.command).await {
+                Ok(payload) => Reply::Result {
+                    id: request.id,
+                    payload,
+                },
+                Err(error) => Reply::Error {
+                    id: Some(request.id),
+                    error,
+                },
+            };
         send(&reply);
     }
 

@@ -32,3 +32,10 @@ export function onRemoved(handler: (id: DownloadId) => void): Promise<UnlistenFn
     handler(event.payload);
   });
 }
+
+/** URLs sent from the browser extension to open in Media Capture. */
+export function onCaptureRequest(handler: (url: string) => void): Promise<UnlistenFn> {
+  return listen<string>(EVENTS.capture, (event) => {
+    handler(event.payload);
+  });
+}

@@ -31,6 +31,9 @@ function task(overrides: Partial<DownloadTask> = {}): DownloadTask {
     createdAt: "2026-12-28T00:00:00Z",
     startedAt: null,
     priority: 0,
+    kind: "file",
+    title: null,
+    thumbnail: null,
     status: "queued",
     ...overrides,
   } as DownloadTask;

@@ -19,6 +19,7 @@ tauri-build.workspace = true
 [dependencies]
 rdownloader-core.workspace = true
 rdownloader-engine-aria2.workspace = true
+rdownloader-engine-ytdlp.workspace = true
 rdownloader-bridge.workspace = true
 rdownloader-protocol.workspace = true
 tokio.workspace = true

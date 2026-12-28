@@ -99,6 +99,21 @@ pub async fn update_engine_settings(
     Ok(state.manager.update_engine_settings(settings).await?)
 }
 
+/// Reads formats, subtitles and playlist entries for a media page.
+#[tauri::command]
+pub async fn extract_media(
+    state: State<'_, AppState>,
+    url: String,
+) -> CommandResult<rdownloader_core::media::MediaExtractionResult> {
+    Ok(state.manager.extract(&url).await?)
+}
+
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)] // Tauri injects `State` by value
+pub fn media_health(state: State<'_, AppState>) -> EngineHealth {
+    state.manager.media_health()
+}
+
 #[tauri::command]
 pub async fn remove_download(state: State<'_, AppState>, id: DownloadId) -> CommandResult<()> {
     Ok(state.manager.remove(id).await?)
@@ -216,6 +231,7 @@ mod tests {
                 resume_all,
                 move_download,
                 open_download,
+                extract_media,
             ])
             .build(mock_context(noop_assets()))
             .unwrap();
@@ -352,6 +368,27 @@ mod tests {
         .unwrap();
         let err = invoke(&f.webview, "open_download", json!({ "id": a["id"] })).unwrap_err();
         assert_eq!(err["code"], "INVALID_STATE");
+    }
+
+    #[test]
+    fn extraction_errors_carry_a_reason() {
+        let f = fixture();
+        // The fixture has no extractor configured.
+        let err = invoke(
+            &f.webview,
+            "extract_media",
+            json!({ "url": "https://video.example/watch?v=1" }),
+        )
+        .unwrap_err();
+        assert_eq!(err["code"], "EXTRACTION");
+        assert_eq!(err["reason"], "toolMissing");
+        let bad = invoke(
+            &f.webview,
+            "extract_media",
+            json!({ "url": "file:///etc/passwd" }),
+        )
+        .unwrap_err();
+        assert_eq!(bad["code"], "VALIDATION");
     }
 
     #[test]

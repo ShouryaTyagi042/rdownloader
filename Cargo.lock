@@ -2790,6 +2790,7 @@ dependencies = [
  "nix",
  "rdownloader-core",
  "rdownloader-engine-aria2",
+ "rdownloader-engine-ytdlp",
  "rdownloader-protocol",
  "serde",
  "serde_json",
@@ -2825,6 +2826,7 @@ dependencies = [
  "rdownloader-bridge",
  "rdownloader-core",
  "rdownloader-engine-aria2",
+ "rdownloader-engine-ytdlp",
  "rdownloader-protocol",
  "serde",
  "serde_json",
@@ -2855,6 +2857,23 @@ dependencies = [
  "thiserror 2.0.27",
  "tokio",
  "tokio-tungstenite",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "rdownloader-engine-ytdlp"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "getrandom 0.4.4",
+ "nix",
+ "rdownloader-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.27",
+ "tokio",
  "tracing",
  "url",
 ]

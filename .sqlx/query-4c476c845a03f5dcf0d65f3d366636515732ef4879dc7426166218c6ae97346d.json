@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT COUNT(*) AS \"n!: i64\" FROM downloads WHERE status IN ('queued', 'downloading')",
+  "query": "SELECT COUNT(*) AS \"n!: i64\" FROM downloads WHERE status IN ('queued', 'extracting', 'downloading', 'processing') AND removed_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -17,5 +17,5 @@
       false
     ]
   },
-  "hash": "38a5a8f36246291c77d9b38f0e02673d5749ce54d04b8152c53e41399f025190"
+  "hash": "4c476c845a03f5dcf0d65f3d366636515732ef4879dc7426166218c6ae97346d"
 }

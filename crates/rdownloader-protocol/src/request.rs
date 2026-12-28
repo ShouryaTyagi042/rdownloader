@@ -29,6 +29,18 @@ pub enum Command {
     },
     /// Start receiving `task`, `progress` and `removed` events.
     Subscribe,
+    /// Open a page in the app's Media Capture screen (formats are chosen there).
+    CaptureMedia(CaptureMedia),
+}
+
+/// A page or stream to inspect in the app. Nothing downloads until the user
+/// picks a format in the app.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CaptureMedia {
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_url: Option<String>,
 }
 
 /// A download request from the browser. Deliberately narrower than the
@@ -95,6 +107,14 @@ pub fn parse_request(bytes: &[u8]) -> Result<Request, InvalidRequest> {
             let add: AddDownload = take_payload(payload, "addDownload")?;
             validate_add(&add)?;
             Command::AddDownload(add)
+        }
+        "captureMedia" => {
+            let capture: CaptureMedia = take_payload(payload, "captureMedia")?;
+            validate_http_url("url", &capture.url)?;
+            if let Some(p) = &capture.page_url {
+                validate_http_url("pageUrl", p)?;
+            }
+            Command::CaptureMedia(capture)
         }
         kind @ ("pause" | "resume" | "cancel") => {
             let r: DownloadRef = take_payload(payload, kind)?;
@@ -191,6 +211,10 @@ impl Serialize for Request {
             Command::AddDownload(add) => (
                 "addDownload",
                 Some(serde_json::to_value(add).map_err(serde::ser::Error::custom)?),
+            ),
+            Command::CaptureMedia(c) => (
+                "captureMedia",
+                Some(serde_json::to_value(c).map_err(serde::ser::Error::custom)?),
             ),
             Command::Pause { download_id } => (
                 "pause",

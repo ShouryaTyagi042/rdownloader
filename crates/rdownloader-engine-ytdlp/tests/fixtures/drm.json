@@ -1,0 +1,17 @@
+{
+  "_type": "video",
+  "title": "Premium film",
+  "extractor_key": "Example",
+  "webpage_url": "https://stream.example/film",
+  "formats": [
+    {
+      "format_id": "dash-1080",
+      "ext": "mp4",
+      "vcodec": "avc1",
+      "acodec": "none",
+      "height": 1080,
+      "has_drm": true
+    },
+    { "format_id": "dash-audio", "ext": "m4a", "vcodec": "none", "acodec": "mp4a", "has_drm": true }
+  ]
+}

@@ -89,6 +89,17 @@ React UI ── lib/ipc/commands.ts ──invoke──► src-tauri/commands.rs 
 - `scripts/register-native-host.sh`: registers the host for Chrome, Chromium and Brave.
 - Downloads now record `download_sources.page_url`.
 
+## What Phase 4 added
+
+- `crates/rdownloader-engine-ytdlp`: extraction (`yt-dlp -J`) and download jobs implementing `DownloadEngine` and `MediaExtractor` (ADR 0009).
+- The manager runs several engines (aria2 for files, yt-dlp for media) and routes by the engine recorded per download. Event loops and recovery run per engine.
+- Media Capture screen:
+  - paste a URL or receive one from the extension;
+  - preview with thumbnail, title, uploader, duration;
+  - choose a video quality (paired with the best audio) or audio-only conversion, plus subtitles;
+  - playlists list their entries, each of which can be opened.
+- Extension: "Send this page", "Open in app" for streams, and a context-menu entry. All use the `captureMedia` command.
+
 ## Crate and package boundaries
 
 ```text
@@ -146,3 +157,4 @@ Recorded as ADRs in [`adr/`](adr/):
 6. [The database is the source of truth; the app owns engine IDs](adr/0006-database-is-source-of-truth.md)
 7. [Open/reveal by id only, and UI end-to-end tests in WebKit](adr/0007-ui-capabilities-and-e2e-testing.md)
 8. [Native messaging through a host binary and an authenticated local socket](adr/0008-native-messaging-bridge.md)
+9. [yt-dlp as a second engine; the manager routes by download kind](adr/0009-ytdlp-engine-and-multi-engine-manager.md)

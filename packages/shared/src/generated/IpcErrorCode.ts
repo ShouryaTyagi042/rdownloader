@@ -3,4 +3,4 @@
 /**
  * Machine-readable error category for the UI.
  */
-export type IpcErrorCode = "DATABASE" | "INVALID_STATE" | "VALIDATION" | "NOT_FOUND" | "ENGINE_UNAVAILABLE" | "ENGINE" | "INTERNAL";
+export type IpcErrorCode = "DATABASE" | "INVALID_STATE" | "VALIDATION" | "NOT_FOUND" | "ENGINE_UNAVAILABLE" | "ENGINE" | "EXTRACTION" | "INTERNAL";

@@ -60,6 +60,10 @@ export function App() {
       const granted = await chrome.permissions.request({ origins: ["<all_urls>"] });
       if (granted) await send({ type: "popup.detectionChanged" });
     },
+    capture: async (url) => {
+      if (tabId === null) return;
+      await send({ type: "popup.capture", tabId, ...(url ? { url } : {}) });
+    },
     reconnect: async () => {
       await send({ type: "popup.reconnect" });
     },

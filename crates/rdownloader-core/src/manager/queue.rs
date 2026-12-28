@@ -94,7 +94,11 @@ impl DownloadManager {
         };
         self.inner.repo.set_priority(id, priority).await?;
         if let Some(engine_ref) = &record.engine_ref {
-            match self.inner.engine.reposition(engine_ref, position).await {
+            match self
+                .engine(record.engine)?
+                .reposition(engine_ref, position)
+                .await
+            {
                 // Not in the engine's queue (just started, or engine down):
                 // the stored priority still orders the next resubmission.
                 Ok(())
@@ -118,8 +122,10 @@ impl DownloadManager {
         match record.status {
             TaskStatus::Completed | TaskStatus::Cancelled => {}
             TaskStatus::Failed => {
-                if let Some(engine_ref) = &record.engine_ref {
-                    let _ = self.inner.engine.forget(engine_ref).await;
+                if let Some(engine_ref) = &record.engine_ref
+                    && let Ok(engine) = self.engine(record.engine)
+                {
+                    let _ = engine.forget(engine_ref).await;
                 }
                 files::remove_partial(&record).await;
             }

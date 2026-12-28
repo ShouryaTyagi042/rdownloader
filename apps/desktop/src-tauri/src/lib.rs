@@ -50,6 +50,8 @@ pub fn run() {
             commands::move_download,
             commands::open_download,
             commands::reveal_download,
+            commands::extract_media,
+            commands::media_health,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build the RDownloader application");

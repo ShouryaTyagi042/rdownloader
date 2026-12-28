@@ -68,6 +68,7 @@ impl Env {
             start_paused: false,
             connections: Some(1),
             speed_limit_bps: None,
+            media: None,
         }
     }
 }
@@ -448,6 +449,7 @@ async fn reports_unavailable_when_aria2_is_missing() {
         start_paused: false,
         connections: None,
         speed_limit_bps: None,
+        media: None,
     };
     assert!(matches!(
         engine.add(request).await,

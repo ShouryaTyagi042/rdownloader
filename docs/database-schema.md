@@ -64,6 +64,12 @@ resubmitted"). Indexed on `(download_id, at)`. Written in the same transaction a
 - `downloads.removed_at` (TEXT, nullable): set by "Remove from list". Removed rows are excluded from every query but keep their history (a `removed from list` history entry is added).
 - Index `idx_downloads_queue (priority DESC, created_at)`. `priority` (higher runs first) is set by "Move to top/bottom" and "Start now", and orders resubmission after a restart.
 
+### Migration 0004: media downloads
+
+- `downloads.media_options` (JSON, `json_valid`): the chosen `MediaSelection` (format selector, audio conversion, subtitle languages), used to resubmit after a restart.
+- `media_metadata` (one row per media download, `ON DELETE CASCADE`): `title`, `duration_ms`, `width`, `height`, `vcodec`, `acodec`, `extractor`, `thumbnail_url`, `content_hash` (filled in Phase 6), `updated_at`. Indexed on `content_hash`.
+- `download_engine_refs.engine` is now `aria2` or `ytdlp`, and every manager operation routes by it.
+
 ## Planned tables
 
 | Table            | Phase | Purpose                                                                                      |

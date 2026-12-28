@@ -2,6 +2,8 @@
 import type { Checksum } from "./Checksum";
 import type { DownloadOrigin } from "./DownloadOrigin";
 import type { HttpHeader } from "./HttpHeader";
+import type { MediaInfo } from "./MediaInfo";
+import type { MediaSelection } from "./MediaSelection";
 import type { QueuePosition } from "./QueuePosition";
 
 /**
@@ -25,6 +27,14 @@ speedLimitBps?: number, origin?: DownloadOrigin,
  * Where the download joins the queue. Defaults to the back.
  */
 queuePosition?: QueuePosition, 
+/**
+ * Download with yt-dlp using this selection instead of fetching the URL directly.
+ */
+media?: MediaSelection, 
+/**
+ * Display metadata from extraction (title, thumbnail…), stored with the download.
+ */
+mediaInfo?: MediaInfo, 
 /**
  * Page the link was found on (recorded with the download, never sent).
  */

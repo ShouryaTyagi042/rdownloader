@@ -1,0 +1,33 @@
+{
+  "_type": "playlist",
+  "id": "PL123",
+  "title": "Open Movies",
+  "extractor_key": "YoutubeTab",
+  "webpage_url": "https://www.youtube.com/playlist?list=PL123",
+  "uploader": "Blender",
+  "playlist_count": 3,
+  "entries": [
+    {
+      "_type": "url",
+      "id": "a1",
+      "url": "https://www.youtube.com/watch?v=a1",
+      "title": "Big Buck Bunny",
+      "duration": 596,
+      "thumbnails": [{ "url": "https://i.ytimg.com/vi/a1/hq.jpg" }]
+    },
+    {
+      "_type": "url",
+      "id": "a2",
+      "url": "https://www.youtube.com/watch?v=a2",
+      "title": "Sintel",
+      "duration": 888
+    },
+    {
+      "_type": "url",
+      "id": "a3",
+      "url": "https://www.youtube.com/watch?v=a3",
+      "title": "Tears of Steel",
+      "duration": 734
+    }
+  ]
+}

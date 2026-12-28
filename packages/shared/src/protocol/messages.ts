@@ -34,6 +34,11 @@ export const requestSchema = z.discriminatedUnion("type", [
   z.strictObject({ id, type: z.literal("listDownloads") }),
   z.strictObject({ id, type: z.literal("subscribe") }),
   z.strictObject({ id, type: z.literal("addDownload"), payload: addDownloadPayloadSchema }),
+  z.strictObject({
+    id,
+    type: z.literal("captureMedia"),
+    payload: z.strictObject({ url: httpUrl, pageUrl: httpUrl.optional() }),
+  }),
   z.strictObject({ id, type: z.literal("pause"), payload: downloadRef }),
   z.strictObject({ id, type: z.literal("resume"), payload: downloadRef }),
   z.strictObject({ id, type: z.literal("cancel"), payload: downloadRef }),

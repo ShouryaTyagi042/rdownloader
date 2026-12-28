@@ -1,0 +1,86 @@
+{
+  "id": "aqz-KE-bpKQ",
+  "title": "Big Buck Bunny",
+  "_type": "video",
+  "extractor": "youtube",
+  "extractor_key": "Youtube",
+  "webpage_url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+  "uploader": "Blender",
+  "duration": 596,
+  "live_status": "not_live",
+  "thumbnail": "https://i.ytimg.com/vi/aqz-KE-bpKQ/maxresdefault.jpg",
+  "formats": [
+    {
+      "format_id": "sb0",
+      "ext": "mhtml",
+      "format_note": "storyboard",
+      "vcodec": "none",
+      "acodec": "none"
+    },
+    {
+      "format_id": "140",
+      "ext": "m4a",
+      "vcodec": "none",
+      "acodec": "mp4a.40.2",
+      "tbr": 129.5,
+      "filesize": 9654321,
+      "format_note": "medium"
+    },
+    {
+      "format_id": "251",
+      "ext": "webm",
+      "vcodec": "none",
+      "acodec": "opus",
+      "tbr": 135.1,
+      "filesize_approx": 10000000
+    },
+    {
+      "format_id": "18",
+      "ext": "mp4",
+      "vcodec": "avc1.42001E",
+      "acodec": "mp4a.40.2",
+      "width": 640,
+      "height": 360,
+      "fps": 24,
+      "tbr": 500
+    },
+    {
+      "format_id": "136",
+      "ext": "mp4",
+      "vcodec": "avc1.4d401f",
+      "acodec": "none",
+      "width": 1280,
+      "height": 720,
+      "fps": 24,
+      "tbr": 1500,
+      "filesize": 110000000
+    },
+    {
+      "format_id": "137",
+      "ext": "mp4",
+      "vcodec": "avc1.640028",
+      "acodec": "none",
+      "width": 1920,
+      "height": 1080,
+      "fps": 24,
+      "tbr": 3000,
+      "filesize_approx": 220000000
+    },
+    {
+      "format_id": "drm-1",
+      "ext": "mp4",
+      "vcodec": "avc1",
+      "acodec": "none",
+      "height": 2160,
+      "has_drm": true
+    }
+  ],
+  "subtitles": {
+    "en": [{ "ext": "vtt", "url": "https://x/en.vtt", "name": "English" }],
+    "live_chat": [{ "ext": "json" }]
+  },
+  "automatic_captions": {
+    "en": [{ "ext": "vtt", "name": "English (auto)" }],
+    "fr": [{ "ext": "vtt", "name": "French (auto)" }]
+  }
+}

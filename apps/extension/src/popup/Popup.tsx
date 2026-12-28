@@ -1,5 +1,15 @@
 import type { BridgeTask } from "@rdownloader/shared";
-import { AlertTriangle, Download, Loader2, Pause, Play, RefreshCw, Scan, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Clapperboard,
+  Download,
+  Loader2,
+  Pause,
+  Play,
+  RefreshCw,
+  Scan,
+  X,
+} from "lucide-react";
 import { useState } from "react";
 
 import type { DetectedMedia } from "@/lib/detect";
@@ -11,6 +21,8 @@ export interface PopupActions {
   download: (items: { url: string; filename?: string }[]) => Promise<void>;
   control: (action: "pause" | "resume" | "cancel", downloadId: string) => Promise<void>;
   enableDetection: () => Promise<void>;
+  /** Opens the current page (or a detected stream) in the app's Media Capture. */
+  capture: (url?: string) => Promise<void>;
   reconnect: () => Promise<void>;
 }
 
@@ -153,9 +165,19 @@ export function Popup({ state, actions }: { state: PopupState | null; actions: P
                     <span className="block text-xs text-muted">
                       {KIND_LABEL[m.kind]}
                       {m.sizeBytes !== null ? ` · ${formatBytes(m.sizeBytes)}` : ""}
-                      {m.downloadable ? "" : " · needs extraction (coming in a later version)"}
+                      {m.downloadable ? "" : " · open in the app to choose a format"}
                     </span>
                   </span>
+                  {m.downloadable ? null : (
+                    <button
+                      type="button"
+                      className="link shrink-0"
+                      disabled={busy || state.status === "host-missing"}
+                      onClick={() => void run(() => actions.capture(m.url))}
+                    >
+                      Open in app
+                    </button>
+                  )}
                 </label>
               </li>
             ))}
@@ -202,6 +224,18 @@ export function Popup({ state, actions }: { state: PopupState | null; actions: P
           </div>
         ) : null}
       </section>
+
+      <div className="px-4 pb-3">
+        <button
+          type="button"
+          className="link"
+          disabled={busy || state.status === "host-missing"}
+          onClick={() => void run(() => actions.capture())}
+        >
+          <Clapperboard className="size-3.5" aria-hidden /> Send this page to RDownloader (choose
+          quality, audio, subtitles)
+        </button>
+      </div>
 
       {(error ?? state.lastError) ? (
         <p role="alert" className="bg-danger/10 text-danger mx-4 mb-2 rounded px-2 py-1.5 text-xs">

@@ -32,6 +32,11 @@ export const popupMessageSchema = z.discriminatedUnion("type", [
     action: z.enum(["pause", "resume", "cancel"]),
     downloadId: z.string().max(64),
   }),
+  z.strictObject({
+    type: z.literal("popup.capture"),
+    tabId: z.number().int(),
+    url: url.optional(),
+  }),
   z.strictObject({ type: z.literal("popup.detectionChanged") }),
   z.strictObject({ type: z.literal("popup.reconnect") }),
 ]);

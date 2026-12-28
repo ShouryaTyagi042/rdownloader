@@ -6,8 +6,10 @@ import {
   type DownloadTask,
   type EngineHealth,
   type EngineSettings,
+  type ExtractionErrorKind,
   type IpcError,
   type IpcErrorCode,
+  type MediaExtractionResult,
   type QueuePosition,
 } from "@rdownloader/shared";
 import { invoke } from "@tauri-apps/api/core";
@@ -21,17 +23,24 @@ import { invoke } from "@tauri-apps/api/core";
 /** Rejection type of every command wrapper: a real `Error` carrying the backend code. */
 export class CommandError extends Error implements IpcError {
   readonly code: IpcErrorCode;
+  readonly reason?: ExtractionErrorKind;
 
   constructor(error: IpcError) {
     super(error.message);
     this.name = "CommandError";
     this.code = error.code;
+    if (error.reason) this.reason = error.reason;
   }
 }
 
 /** Normalises anything a command can reject with into the backend error shape. */
 export function toIpcError(error: unknown): IpcError {
-  if (isIpcError(error)) return { code: error.code, message: error.message };
+  if (isIpcError(error)) {
+    const reason = (error as { reason?: unknown }).reason;
+    return typeof reason === "string"
+      ? { code: error.code, message: error.message, reason: reason as ExtractionErrorKind }
+      : { code: error.code, message: error.message };
+  }
   const message = error instanceof Error ? error.message : String(error);
   return { code: "INTERNAL", message };
 }
@@ -110,4 +119,13 @@ export function openDownload(id: DownloadId): Promise<void> {
 /** Shows a completed download in Finder. */
 export function revealDownload(id: DownloadId): Promise<void> {
   return call<undefined>("reveal_download", { id });
+}
+
+/** Reads formats, subtitles and playlist entries for a media page (yt-dlp). */
+export function extractMedia(url: string): Promise<MediaExtractionResult> {
+  return call<MediaExtractionResult>("extract_media", { url });
+}
+
+export function getMediaHealth(): Promise<EngineHealth> {
+  return call<EngineHealth>("media_health");
 }

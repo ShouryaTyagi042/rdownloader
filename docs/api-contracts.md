@@ -48,6 +48,20 @@ type AppInfo = {
 };
 ```
 
+### Media (Phase 4)
+
+- `AddDownloadRequest.media: { format, audioFormat?, subtitles[] }` routes the download to yt-dlp.
+  - `format` is a yt-dlp selector such as `137+140`, `bv*+ba/b` or `ba/b`.
+  - `audioFormat` is one of `original`, `mp3`, `m4a`, `opus`, `flac`, `wav`.
+- `AddDownloadRequest.mediaInfo: { title?, thumbnail?, duration?, extractor?, width?, height?, vcodec?, acodec? }` is display metadata from extraction. It is sanitised and stored in `media_metadata`.
+- `DownloadTask` gains `kind` (`file`/`media`), `title` and `thumbnail`.
+- `MediaExtractionResult` contains:
+  - `title`, `thumbnail`, `duration` (seconds), `webpageUrl`, `extractor`, `uploader`;
+  - `formats[]`: `id`, `kind` (`muxed`/`videoOnly`/`audioOnly`), `ext`, `width`, `height`, `fps`, `vcodec`, `acodec`, `tbr`, `filesize`, `filesizeIsEstimate`, `note`;
+  - `subtitles[]`: `language`, `name`, `automatic`;
+  - `playlist?`: `title`, `count`, `entries[]` with `id`, `url`, `title`, `duration`, `thumbnail`.
+- `IpcError.reason` (only for `EXTRACTION`): `unsupported`, `loginRequired`, `geoRestricted`, `drm`, `live`, `network`, `extractorOutdated`, `unavailable`, `timeout`, `toolMissing`, `failed`.
+
 ### Task lifecycle
 
 Allowed transitions (enforced by `TaskStatus::can_transition_to`; anything else is
@@ -124,6 +138,8 @@ and host → Chrome messages are at most 1 MB. Host ↔ app: newline-delimited J
 | `listDownloads`               | —                                                                                                | up to 50 `DownloadTask`, newest first  |
 | `pause` / `resume` / `cancel` | `{ downloadId }` (UUID)                                                                          | `DownloadTask`                         |
 | `subscribe`                   | —                                                                                                | `{ subscribed: true }`, then events    |
+
+| `captureMedia` | `{ url, pageUrl? }` (http/https) | `{ opened: true }`; the app shows Media Capture (`NOT_SUPPORTED` without a UI hook) |
 
 **Replies:** `{type:"result", id, payload}` or `{type:"error", id|null, error:{code, message}}`.
 Codes: `INVALID_REQUEST`, `APP_NOT_RUNNING`, `UNAUTHORIZED`, `VERSION_MISMATCH`, `TOO_LARGE`, plus the

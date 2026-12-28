@@ -60,8 +60,9 @@ export function tasksOf(collection: DownloadCollection): DownloadTask[] {
   });
 }
 
-/** Name to show: the file name once known, otherwise the URL's last segment. */
+/** Name to show: media title, else the file name, else the URL's last segment. */
 export function displayName(task: DownloadTask): string {
+  if (task.title) return task.title;
   if (task.filename) return task.filename;
   try {
     const url = new URL(task.url);

@@ -13,6 +13,7 @@ import { vi } from "vitest";
 
 import * as commands from "@/lib/ipc/commands";
 import * as events from "@/lib/ipc/events";
+import { resetCaptureStore } from "@/stores/capture-store";
 import { resetDownloadsStore } from "@/stores/downloads-store";
 
 export function makeTask(overrides: Partial<Record<string, unknown>> = {}): DownloadTask {
@@ -28,6 +29,9 @@ export function makeTask(overrides: Partial<Record<string, unknown>> = {}): Down
     createdAt: "2026-12-28T10:00:00Z",
     startedAt: null,
     priority: 0,
+    kind: "file",
+    title: null,
+    thumbnail: null,
     status: "queued",
     ...overrides,
   };
@@ -38,6 +42,7 @@ export interface Backend {
   emitProgress: (event: ProgressEvent) => void;
   emitHealth: (health: EngineHealth) => void;
   emitRemoved: (id: string) => void;
+  emitCapture: (url: string) => void;
 }
 
 export function installBackend(
@@ -48,9 +53,11 @@ export function installBackend(
     progress?: (p: ProgressEvent) => void;
     health?: (h: EngineHealth) => void;
     removed?: (id: string) => void;
+    capture?: (url: string) => void;
   } = {};
   const unlisten = () => undefined;
   resetDownloadsStore();
+  resetCaptureStore();
 
   vi.mocked(events.onTaskChanged).mockImplementation((h) => {
     handlers.task = h;
@@ -69,6 +76,12 @@ export function installBackend(
     handlers.removed = h;
     return Promise.resolve(unlisten);
   });
+
+  vi.mocked(events.onCaptureRequest).mockImplementation((h) => {
+    handlers.capture = h;
+    return Promise.resolve(unlisten);
+  });
+  vi.mocked(commands.getMediaHealth).mockResolvedValue({ state: "running", version: "2026.12.12" });
 
   vi.mocked(commands.listDownloads).mockResolvedValue(options.tasks ?? []);
   vi.mocked(commands.getEngineHealth).mockResolvedValue(
@@ -97,5 +110,6 @@ export function installBackend(
     emitProgress: (p) => handlers.progress?.(p),
     emitHealth: (h) => handlers.health?.(h),
     emitRemoved: (id) => handlers.removed?.(id),
+    emitCapture: (url) => handlers.capture?.(url),
   };
 }

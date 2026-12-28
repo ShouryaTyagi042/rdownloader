@@ -4,22 +4,22 @@ A local-first, media-first download manager for macOS (Windows later): a Tauri 2
 Rust core, aria2 for general downloads, yt-dlp + FFmpeg for media, and a Chrome extension that talks
 to the app over Native Messaging. No cloud backend.
 
-> **Status:** Phase 3 complete: a Chrome extension detects media and sends downloads to the app
-> through a native messaging host, with live progress and notifications. See
+> **Status:** Phase 4 complete: paste a media page (or send it from the extension), pick quality,
+> audio-only or subtitles, and download through yt-dlp with FFmpeg merging. See
 > [`docs/implementation-status.md`](docs/implementation-status.md).
 
 ## Prerequisites
 
-| Tool                     | Version used         | Install                                                                 |
-| ------------------------ | -------------------- | ----------------------------------------------------------------------- |
-| Node.js                  | ≥ 22.12 (22.16 used) | [nvm](https://github.com/nvm-sh/nvm)                                    |
-| pnpm                     | 10.x                 | `corepack enable && corepack prepare pnpm@10 --activate`                |
-| Rust                     | stable (1.101 used)  | [rustup](https://rustup.rs)                                             |
-| Xcode Command Line Tools | —                    | `xcode-select --install`                                                |
-| sqlx-cli                 | 0.9                  | `cargo install sqlx-cli --no-default-features --features sqlite,rustls` |
-| aria2                    | 1.37                 | `brew install aria2` (**required**; also needed by the Rust tests)      |
-| yt-dlp                   | recent               | `brew install yt-dlp` (needed from Phase 4)                             |
-| FFmpeg                   | 7.x                  | `brew install ffmpeg` (needed from Phase 4)                             |
+| Tool                     | Version used         | Install                                                                       |
+| ------------------------ | -------------------- | ----------------------------------------------------------------------------- |
+| Node.js                  | ≥ 22.12 (22.16 used) | [nvm](https://github.com/nvm-sh/nvm)                                          |
+| pnpm                     | 10.x                 | `corepack enable && corepack prepare pnpm@10 --activate`                      |
+| Rust                     | stable (1.101 used)  | [rustup](https://rustup.rs)                                                   |
+| Xcode Command Line Tools | —                    | `xcode-select --install`                                                      |
+| sqlx-cli                 | 0.9                  | `cargo install sqlx-cli --no-default-features --features sqlite,rustls`       |
+| aria2                    | 1.37                 | `brew install aria2` (**required**; also needed by the Rust tests)            |
+| yt-dlp                   | recent               | `brew install yt-dlp` (**required** for media; also needed by the Rust tests) |
+| FFmpeg                   | 7.x                  | `brew install ffmpeg` (**required** for media; also needed by the Rust tests) |
 
 `pnpm@latest` (12.x) does not start under the corepack bundled with Node 22.16, so pnpm is pinned to 10.
 
@@ -64,6 +64,7 @@ The extension end-to-end tests need Playwright's Chromium:
 apps/desktop/            React + Vite UI (src/) and the Tauri crate (src-tauri/)
 crates/rdownloader-core/ domain logic: lifecycle, SQLite, download manager, engine trait — no Tauri
 crates/rdownloader-engine-aria2/ aria2 adapter: process supervision, JSON-RPC over WebSocket
+crates/rdownloader-engine-ytdlp/ yt-dlp adapter: extraction and media download jobs
 crates/rdownloader-protocol/ native messaging protocol: validation, framing, bridge paths
 crates/rdownloader-bridge/ app-side socket server for the extension (+ headless example)
 crates/rdownloader-host/ native messaging host binary started by Chrome

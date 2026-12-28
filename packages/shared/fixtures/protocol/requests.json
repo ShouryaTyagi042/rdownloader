@@ -1,9 +1,24 @@
 {
   "valid": [
-    { "id": "1", "type": "ping" },
-    { "id": "req-2", "type": "listDownloads" },
-    { "id": "req_3", "type": "subscribe" },
-    { "id": "a", "type": "addDownload", "payload": { "url": "https://example.com/video.mp4" } },
+    {
+      "id": "1",
+      "type": "ping"
+    },
+    {
+      "id": "req-2",
+      "type": "listDownloads"
+    },
+    {
+      "id": "req_3",
+      "type": "subscribe"
+    },
+    {
+      "id": "a",
+      "type": "addDownload",
+      "payload": {
+        "url": "https://example.com/video.mp4"
+      }
+    },
     {
       "id": "b",
       "type": "addDownload",
@@ -18,24 +33,65 @@
     {
       "id": "c",
       "type": "pause",
-      "payload": { "downloadId": "00000000-0000-4000-8000-000000000001" }
+      "payload": {
+        "downloadId": "00000000-0000-4000-8000-000000000001"
+      }
     },
     {
       "id": "d",
       "type": "resume",
-      "payload": { "downloadId": "00000000-0000-4000-8000-000000000001" }
+      "payload": {
+        "downloadId": "00000000-0000-4000-8000-000000000001"
+      }
     },
     {
       "id": "e",
       "type": "cancel",
-      "payload": { "downloadId": "00000000-0000-4000-8000-000000000001" }
+      "payload": {
+        "downloadId": "00000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "f",
+      "type": "captureMedia",
+      "payload": {
+        "url": "https://video.example/watch?v=1",
+        "pageUrl": "https://video.example/watch?v=1"
+      }
+    },
+    {
+      "id": "g",
+      "type": "captureMedia",
+      "payload": {
+        "url": "https://cdn.example/live/master.m3u8"
+      }
     }
   ],
   "invalid": [
-    { "name": "not an object", "message": "ping" },
-    { "name": "missing id", "message": { "type": "ping" } },
-    { "name": "empty id", "message": { "id": "", "type": "ping" } },
-    { "name": "id with bad characters", "message": { "id": "a b", "type": "ping" } },
+    {
+      "name": "not an object",
+      "message": "ping"
+    },
+    {
+      "name": "missing id",
+      "message": {
+        "type": "ping"
+      }
+    },
+    {
+      "name": "empty id",
+      "message": {
+        "id": "",
+        "type": "ping"
+      }
+    },
+    {
+      "name": "id with bad characters",
+      "message": {
+        "id": "a b",
+        "type": "ping"
+      }
+    },
     {
       "name": "id too long",
       "message": {
@@ -43,25 +99,75 @@
         "type": "ping"
       }
     },
-    { "name": "unknown type", "message": { "id": "1", "type": "deleteEverything" } },
-    { "name": "unknown top-level field", "message": { "id": "1", "type": "ping", "extra": true } },
-    { "name": "payload on ping", "message": { "id": "1", "type": "ping", "payload": { "x": 1 } } },
-    { "name": "add without payload", "message": { "id": "1", "type": "addDownload" } },
-    { "name": "add without url", "message": { "id": "1", "type": "addDownload", "payload": {} } },
+    {
+      "name": "unknown type",
+      "message": {
+        "id": "1",
+        "type": "deleteEverything"
+      }
+    },
+    {
+      "name": "unknown top-level field",
+      "message": {
+        "id": "1",
+        "type": "ping",
+        "extra": true
+      }
+    },
+    {
+      "name": "payload on ping",
+      "message": {
+        "id": "1",
+        "type": "ping",
+        "payload": {
+          "x": 1
+        }
+      }
+    },
+    {
+      "name": "add without payload",
+      "message": {
+        "id": "1",
+        "type": "addDownload"
+      }
+    },
+    {
+      "name": "add without url",
+      "message": {
+        "id": "1",
+        "type": "addDownload",
+        "payload": {}
+      }
+    },
     {
       "name": "add with file url",
-      "message": { "id": "1", "type": "addDownload", "payload": { "url": "file:///etc/passwd" } }
+      "message": {
+        "id": "1",
+        "type": "addDownload",
+        "payload": {
+          "url": "file:///etc/passwd"
+        }
+      }
     },
     {
       "name": "add with javascript url",
-      "message": { "id": "1", "type": "addDownload", "payload": { "url": "javascript:alert(1)" } }
+      "message": {
+        "id": "1",
+        "type": "addDownload",
+        "payload": {
+          "url": "javascript:alert(1)"
+        }
+      }
     },
     {
       "name": "add with unknown field",
       "message": {
         "id": "1",
         "type": "addDownload",
-        "payload": { "url": "https://x/y", "destinationDir": "/etc" }
+        "payload": {
+          "url": "https://x/y",
+          "destinationDir": "/etc"
+        }
       }
     },
     {
@@ -69,7 +175,15 @@
       "message": {
         "id": "1",
         "type": "addDownload",
-        "payload": { "url": "https://x/y", "headers": [{ "name": "Cookie", "value": "x" }] }
+        "payload": {
+          "url": "https://x/y",
+          "headers": [
+            {
+              "name": "Cookie",
+              "value": "x"
+            }
+          ]
+        }
       }
     },
     {
@@ -77,7 +191,10 @@
       "message": {
         "id": "1",
         "type": "addDownload",
-        "payload": { "url": "https://x/y", "referrer": "chrome://settings" }
+        "payload": {
+          "url": "https://x/y",
+          "referrer": "chrome://settings"
+        }
       }
     },
     {
@@ -85,20 +202,67 @@
       "message": {
         "id": "1",
         "type": "addDownload",
-        "payload": { "url": "https://x/y", "filename": "../../evil" }
+        "payload": {
+          "url": "https://x/y",
+          "filename": "../../evil"
+        }
       }
     },
     {
       "name": "pause with bad id",
-      "message": { "id": "1", "type": "pause", "payload": { "downloadId": "not-a-uuid" } }
+      "message": {
+        "id": "1",
+        "type": "pause",
+        "payload": {
+          "downloadId": "not-a-uuid"
+        }
+      }
     },
-    { "name": "pause without payload", "message": { "id": "1", "type": "pause" } },
+    {
+      "name": "pause without payload",
+      "message": {
+        "id": "1",
+        "type": "pause"
+      }
+    },
     {
       "name": "startPaused not boolean",
       "message": {
         "id": "1",
         "type": "addDownload",
-        "payload": { "url": "https://x/y", "startPaused": "yes" }
+        "payload": {
+          "url": "https://x/y",
+          "startPaused": "yes"
+        }
+      }
+    },
+    {
+      "name": "capture without url",
+      "message": {
+        "id": "1",
+        "type": "captureMedia",
+        "payload": {}
+      }
+    },
+    {
+      "name": "capture with file url",
+      "message": {
+        "id": "1",
+        "type": "captureMedia",
+        "payload": {
+          "url": "file:///etc/passwd"
+        }
+      }
+    },
+    {
+      "name": "capture with extra field",
+      "message": {
+        "id": "1",
+        "type": "captureMedia",
+        "payload": {
+          "url": "https://x/y",
+          "format": "best"
+        }
       }
     }
   ]

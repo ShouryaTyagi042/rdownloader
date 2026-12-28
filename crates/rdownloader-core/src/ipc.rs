@@ -37,6 +37,8 @@ pub mod events {
     pub const PROGRESS: &str = "downloads://progress";
     pub const ENGINE: &str = "engine://health";
     pub const REMOVED: &str = "downloads://removed";
+    /// A URL to open in Media Capture (sent from the browser extension).
+    pub const CAPTURE: &str = "capture://request";
 }
 
 /// Machine-readable error category for the UI.
@@ -50,6 +52,7 @@ pub enum IpcErrorCode {
     NotFound,
     EngineUnavailable,
     Engine,
+    Extraction,
     Internal,
 }
 
@@ -61,6 +64,10 @@ pub enum IpcErrorCode {
 pub struct IpcError {
     pub code: IpcErrorCode,
     pub message: String,
+    /// Finer category for `EXTRACTION` errors (`drm`, `loginRequired`…).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reason: Option<crate::media::ExtractionErrorKind>,
 }
 
 impl IpcError {
@@ -69,6 +76,7 @@ impl IpcError {
         Self {
             code: IpcErrorCode::Internal,
             message: message.into(),
+            reason: None,
         }
     }
 }
@@ -82,13 +90,19 @@ impl From<CoreError> for IpcError {
             CoreError::NotFound(_) | CoreError::FileMissing(_) => IpcErrorCode::NotFound,
             CoreError::Engine(EngineError::Unavailable(_)) => IpcErrorCode::EngineUnavailable,
             CoreError::Engine(_) => IpcErrorCode::Engine,
+            CoreError::Extraction(_) => IpcErrorCode::Extraction,
             CoreError::Corrupt(_)
             | CoreError::SettingDecode { .. }
             | CoreError::SettingEncode { .. } => IpcErrorCode::Internal,
         };
+        let reason = match &err {
+            CoreError::Extraction(e) => Some(e.kind),
+            _ => None,
+        };
         Self {
             code,
             message: err.to_string(),
+            reason,
         }
     }
 }

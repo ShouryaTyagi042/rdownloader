@@ -57,6 +57,8 @@ pub struct EngineAddRequest {
     pub start_paused: bool,
     pub connections: Option<u32>,
     pub speed_limit_bps: Option<u64>,
+    /// Media downloads: what to fetch (format, audio conversion, subtitles).
+    pub media: Option<crate::media::MediaSelection>,
 }
 
 /// The engine's view of a download's state.
@@ -86,7 +88,11 @@ pub struct EngineSnapshot {
 /// Lifecycle notifications an engine pushes for a download.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EngineTaskEvent {
+    /// Reading the page / resolving formats before bytes flow (yt-dlp).
+    Extracting,
     Started,
+    /// Post-processing: merging streams, converting audio (yt-dlp + FFmpeg).
+    Processing,
     Paused,
     Stopped,
     Completed,

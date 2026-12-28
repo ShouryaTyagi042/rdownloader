@@ -170,7 +170,7 @@ impl Checksum {
 
 /// A request to start a download, as sent by the UI or the extension.
 /// Validated by [`crate::validation::validate_request`] before use.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, TS)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct AddDownloadRequest {
@@ -206,10 +206,38 @@ pub struct AddDownloadRequest {
     #[serde(default)]
     #[ts(optional)]
     pub queue_position: Option<QueuePosition>,
+    /// Download with yt-dlp using this selection instead of fetching the URL directly.
+    #[serde(default)]
+    #[ts(optional)]
+    pub media: Option<crate::media::MediaSelection>,
+    /// Display metadata from extraction (title, thumbnail…), stored with the download.
+    #[serde(default)]
+    #[ts(optional)]
+    pub media_info: Option<crate::media::MediaInfo>,
     /// Page the link was found on (recorded with the download, never sent).
     #[serde(default)]
     #[ts(optional)]
     pub page_url: Option<String>,
+}
+
+/// Direct file (aria2) or extracted media (yt-dlp).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum DownloadKind {
+    #[default]
+    File,
+    Media,
+}
+
+impl DownloadKind {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::File => "file",
+            Self::Media => "media",
+        }
+    }
 }
 
 /// A place in the download queue.
@@ -280,6 +308,10 @@ pub struct DownloadTask {
     #[ts(type = "number")]
     pub downloaded_bytes: u64,
     pub origin: DownloadOrigin,
+    pub kind: DownloadKind,
+    /// Media title (media downloads).
+    pub title: Option<String>,
+    pub thumbnail: Option<String>,
     pub created_at: DateTime<Utc>,
     pub started_at: Option<DateTime<Utc>>,
     /// Queue order among waiting downloads: higher starts first.

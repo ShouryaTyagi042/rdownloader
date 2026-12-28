@@ -8,6 +8,7 @@ const CODES = [
   "NOT_FOUND",
   "ENGINE_UNAVAILABLE",
   "ENGINE",
+  "EXTRACTION",
   "INTERNAL",
 ] as const satisfies readonly IpcErrorCode[];
 

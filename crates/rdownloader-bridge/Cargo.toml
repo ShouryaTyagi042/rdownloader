@@ -21,6 +21,7 @@ nix = { version = "0.32", default-features = false, features = ["user"] }
 
 [dev-dependencies]
 rdownloader-engine-aria2.workspace = true
+rdownloader-engine-ytdlp.workspace = true
 tempfile.workspace = true
 tracing-subscriber.workspace = true
 

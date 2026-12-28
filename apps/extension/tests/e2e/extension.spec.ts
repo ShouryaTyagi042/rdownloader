@@ -79,6 +79,38 @@ test("detects page media, downloads through the app, and tracks progress", async
   }
 });
 
+test("sends a page to the app's Media Capture", async ({ context, work, bridgeDir }) => {
+  const site = await startSite(join(work, "site"));
+  const app = await startApp(join(work, "data"), bridgeDir);
+  try {
+    const content = await context.newPage();
+    await content.goto(`${site.origin}/page.html`);
+    const popup = await context.newPage();
+    await openPopup(popup);
+    const tabId = await popup.evaluate(
+      async (url) => (await chrome.tabs.query({ url }))[0]?.id,
+      `${site.origin}/page.html`,
+    );
+    if (tabId === undefined) throw new Error("content tab not found");
+
+    const page = await asPopup(popup, { type: "popup.capture", tabId });
+    expect(page.ok).toBe(true);
+    const stream = await asPopup(popup, {
+      type: "popup.capture",
+      tabId,
+      url: `${site.origin}/live/master.m3u8`,
+    });
+    expect(stream.ok).toBe(true);
+
+    await expect
+      .poll(() => app.captures)
+      .toEqual([`${site.origin}/page.html`, `${site.origin}/live/master.m3u8`]);
+  } finally {
+    await stopApp(app);
+    site.server.close();
+  }
+});
+
 test("shows the app as offline and reconnects when it starts", async ({
   context,
   work,

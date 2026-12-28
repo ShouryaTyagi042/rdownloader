@@ -5,6 +5,7 @@
 //! and the engine resumes from its partial file.
 
 use super::{DownloadManager, lock};
+use crate::engine::EngineKind;
 use crate::repository::Transition;
 use crate::task::TaskStatus;
 
@@ -18,14 +19,18 @@ pub const HELD_AT_STARTUP_NOTE: &str =
     "Paused at startup because automatic resume is turned off in Settings.";
 
 impl DownloadManager {
-    pub(crate) async fn recover(&self) -> crate::error::Result<()> {
+    pub(crate) async fn recover(&self, kind: EngineKind) -> crate::error::Result<()> {
         let _guard = self.inner.ops.lock().await;
-        let startup = !self
-            .inner
-            .started
-            .swap(true, std::sync::atomic::Ordering::SeqCst);
+        let startup = lock(&self.inner.started).insert(kind);
         let hold_at_startup = startup && !self.engine_settings().await?.resume_on_startup;
-        let mut records = self.inner.repo.list().await?;
+        let mut records: Vec<_> = self
+            .inner
+            .repo
+            .list()
+            .await?
+            .into_iter()
+            .filter(|r| r.engine == kind)
+            .collect();
         // Resubmission order becomes the engine's queue order.
         records.sort_by(|a, b| {
             b.priority
@@ -40,7 +45,10 @@ impl DownloadManager {
 
             let (start_paused, transition) = match record.status {
                 TaskStatus::Paused => (true, None),
-                TaskStatus::Queued | TaskStatus::Downloading | TaskStatus::Extracting
+                TaskStatus::Queued
+                | TaskStatus::Downloading
+                | TaskStatus::Extracting
+                | TaskStatus::Processing
                     if missing_secrets =>
                 {
                     let ctx = Transition {
@@ -51,7 +59,10 @@ impl DownloadManager {
                     };
                     (true, Some((TaskStatus::Paused, ctx)))
                 }
-                TaskStatus::Queued | TaskStatus::Downloading | TaskStatus::Extracting
+                TaskStatus::Queued
+                | TaskStatus::Downloading
+                | TaskStatus::Extracting
+                | TaskStatus::Processing
                     if hold_at_startup =>
                 {
                     let ctx = Transition {
@@ -62,7 +73,7 @@ impl DownloadManager {
                     };
                     (true, Some((TaskStatus::Paused, ctx)))
                 }
-                TaskStatus::Downloading | TaskStatus::Extracting => {
+                TaskStatus::Downloading | TaskStatus::Extracting | TaskStatus::Processing => {
                     let ctx = Transition {
                         detail: Some("engine restarted; resubmitted".into()),
                         ..Transition::default()
@@ -70,7 +81,7 @@ impl DownloadManager {
                     (false, Some((TaskStatus::Queued, ctx)))
                 }
                 TaskStatus::Queued => (false, None),
-                // Finished, failed and post-processing tasks aren't the engine's concern.
+                // Finished and failed tasks aren't the engine's concern.
                 _ => continue,
             };
 

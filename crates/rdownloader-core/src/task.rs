@@ -62,7 +62,7 @@ impl TaskStatus {
     /// The transition table. Direct downloads skip `extracting`, and
     /// `processing` only happens when post-processing is needed, so both are
     /// optional steps rather than mandatory stops. `extracting`/`downloading`
-    /// may fall back to `queued` when an engine restarts and the download is
+    /// (and `processing`) may fall back to `queued` when an engine restarts and the download is
     /// resubmitted.
     #[must_use]
     pub const fn can_transition_to(self, next: Self) -> bool {
@@ -80,7 +80,7 @@ impl TaskStatus {
             ) | (
                 Downloading,
                 Queued | Processing | Completed | Paused | Failed | Cancelled
-            ) | (Processing, Completed | Failed | Cancelled)
+            ) | (Processing, Queued | Completed | Failed | Cancelled)
                 | (
                     Paused,
                     Queued | Extracting | Downloading | Failed | Cancelled
@@ -141,6 +141,7 @@ mod tests {
         (Downloading, Paused),
         (Downloading, Failed),
         (Downloading, Cancelled),
+        (Processing, Queued),
         (Processing, Completed),
         (Processing, Failed),
         (Processing, Cancelled),

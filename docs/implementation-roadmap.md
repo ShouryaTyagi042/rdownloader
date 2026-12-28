@@ -10,8 +10,8 @@ verification.
 | 1     | Core download engine (aria2)        | direct HTTP/HTTPS downloads with pause/resume/cancel, live progress, restart recovery | ✅ done 2026-12-28 |
 | 2     | Desktop application UI              | full Downloads/Settings experience on the Phase 1 engine                              | ✅ done 2026-12-28 |
 | 3     | Chrome extension + Native Messaging | extension sends downloads to the app and tracks progress                              | ✅ done 2026-12-28 |
-| 4     | Media extraction (yt-dlp)           | format/quality/subtitle selection, FFmpeg merging                                     | next               |
-| 5     | Playlists and batch                 | playlist selection, skip duplicates, playlist progress                                |                    |
+| 4     | Media extraction (yt-dlp)           | format/quality/subtitle selection, FFmpeg merging                                     | ✅ done 2026-12-28 |
+| 5     | Playlists and batch                 | playlist selection, skip duplicates, playlist progress                                | next               |
 | 6     | Media library and processing        | ffprobe metadata, thumbnails, categories, search                                      |                    |
 | 7     | Smart download management           | rules, scheduling, backoff, disk-space and network handling                           |                    |
 | 8     | Production hardening and release    | security audit, packaging, signing, Windows                                           |                    |
@@ -32,15 +32,17 @@ See [`implementation-status.md`](implementation-status.md) and
 See [`implementation-status.md`](implementation-status.md) and
 [ADR 0008](adr/0008-native-messaging-bridge.md).
 
-## Phase 4 scope (next): media extraction (yt-dlp)
+## Phase 4 (done)
 
-- New crate `rdownloader-engine-ytdlp`.
-  - Extraction with `yt-dlp -J --flat-playlist -- <url>`, with `--` so a URL can never be read as an option.
-  - Mapped into `MediaExtractionResult`: title, thumbnail, duration, formats with resolution and codecs, audio-only formats, subtitles and playlist summary.
-- yt-dlp download jobs implementing `DownloadEngine`.
-  - Progress via `--progress-template` JSON lines, plus `--ffmpeg-location` for merging.
-  - Task lifecycle `queued → extracting → downloading → processing → completed`.
-- Error taxonomy: unsupported site, login or region restricted, DRM (reported, never bypassed), network, extractor outdated.
-- `media_metadata` table.
-- Media Capture screen: paste a URL or receive one from the extension, preview, pick format, audio-only or subtitles, then download.
-- Extension: streams (`.m3u8`/`.mpd`) and page URLs become sendable for extraction.
+See [`implementation-status.md`](implementation-status.md) and
+[ADR 0009](adr/0009-ytdlp-engine-and-multi-engine-manager.md).
+
+## Phase 5 scope (next): playlists and batch downloading
+
+- Persist `playlists` and `playlist_items` (migration 0005), and link items to downloads.
+- Playlist screen: entries with thumbnails, titles and durations; select individual entries, select all or none; download selected or the whole playlist.
+- Skip already-downloaded items (by entry id or URL plus file presence) and duplicates.
+- A default quality profile (best, ≤1080p, ≤720p, audio-only MP3, …) applied to every entry.
+- Naming templates, from a validated set of yt-dlp fields and checked against path traversal.
+- Playlist-level progress (completed / failed / remaining). A failed item never fails the playlist.
+- Extension: send playlist pages; the app opens them in the playlist view.

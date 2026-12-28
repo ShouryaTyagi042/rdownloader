@@ -3,10 +3,12 @@ use std::sync::Arc;
 
 #[cfg(unix)]
 use rdownloader_bridge::{Bridge, BridgeConfig};
+use rdownloader_core::engine::EngineKind;
 use rdownloader_core::engine_settings::{ENGINE_SETTINGS_KEY, EngineSettings};
 use rdownloader_core::{CoreError, Database, DownloadManager, SettingsRepository};
 use rdownloader_engine_aria2::{Aria2Config, Aria2Engine};
-use tauri::{AppHandle, Manager, Runtime};
+use rdownloader_engine_ytdlp::{YtDlpConfig, YtDlpEngine};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tokio::sync::mpsc;
 
 const DATABASE_FILE: &str = "rdownloader.db";
@@ -69,17 +71,32 @@ impl AppState {
                 run_dir: data_dir.join("run"),
                 download_dir: engine_download_dir,
             },
-            settings,
+            settings.clone(),
             engine_events,
         );
-        let manager = DownloadManager::new(db.clone(), Arc::new(engine), os_download_dir);
-        manager.start(engine_rx);
+        let (ytdlp_events, ytdlp_rx) = mpsc::unbounded_channel();
+        let ytdlp = Arc::new(YtDlpEngine::start(
+            &YtDlpConfig::default(),
+            settings,
+            ytdlp_events,
+        ));
+        let manager = DownloadManager::with_engines(
+            db.clone(),
+            vec![Arc::new(engine), ytdlp.clone()],
+            os_download_dir,
+        );
+        manager.set_extractor(ytdlp);
+        manager.start_with(vec![
+            (EngineKind::Aria2, engine_rx),
+            (EngineKind::YtDlp, ytdlp_rx),
+        ]);
 
         #[cfg(unix)]
         let bridge = match Bridge::start(
             BridgeConfig {
                 dir: rdownloader_protocol::paths::bridge_dir(),
                 app_version: app.package_info().version.to_string(),
+                on_capture: Some(capture_hook(app.clone())),
             },
             manager.clone(),
         ) {
@@ -114,5 +131,21 @@ fn create_dir(path: &std::path::Path) -> Result<(), StartupError> {
     std::fs::create_dir_all(path).map_err(|source| StartupError::CreateDir {
         path: path.to_path_buf(),
         source,
+    })
+}
+
+/// Opens a URL sent by the browser extension in Media Capture: brings the
+/// window forward and tells the UI.
+#[cfg(unix)]
+fn capture_hook<R: Runtime>(app: AppHandle<R>) -> rdownloader_bridge::CaptureHook {
+    Arc::new(move |url: String| {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+        if let Err(e) = app.emit(rdownloader_core::ipc::events::CAPTURE, url) {
+            tracing::warn!(error = %e, "could not forward capture request to the UI");
+        }
     })
 }

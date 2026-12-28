@@ -48,6 +48,7 @@ async fn env() -> Env {
         BridgeConfig {
             dir: dir.clone(),
             app_version: "9.9.9".into(),
+            on_capture: None,
         },
         manager.clone(),
     )
@@ -92,12 +93,15 @@ impl Client {
         .map(|l| serde_json::from_slice(&l).unwrap())
     }
     async fn authed(dir: &Path) -> Self {
+        Self::authed_version(dir, "9.9.9").await
+    }
+    async fn authed_version(dir: &Path, version: &str) -> Self {
         let token = std::fs::read_to_string(paths::token_path(dir)).unwrap();
         let mut c = Self::connect(dir).await;
         c.send(&json!({ "version": 1, "token": token })).await;
         let welcome = c.recv().await.unwrap();
         assert_eq!(welcome["version"], 1);
-        assert_eq!(welcome["appVersion"], "9.9.9");
+        assert_eq!(welcome["appVersion"], version);
         c
     }
     async fn call(&mut self, request: Value) -> Value {
@@ -269,4 +273,46 @@ async fn shutdown_removes_the_socket_and_token() {
             .await
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn capture_requests_reach_the_app_hook() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = Database::open(&tmp.path().join("t.db")).await.unwrap();
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let engine = Aria2Engine::start(
+        Aria2Config {
+            binary: Some(tmp.path().join("missing")),
+            run_dir: tmp.path().join("run"),
+            download_dir: tmp.path().to_path_buf(),
+        },
+        EngineSettings::default(),
+        tx,
+    );
+    let manager = DownloadManager::new(db, Arc::new(engine), tmp.path().to_path_buf());
+    manager.start(rx);
+    let seen = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let sink = seen.clone();
+    let dir = tmp.path().join("bridge");
+    let _bridge = Bridge::start(
+        BridgeConfig {
+            dir: dir.clone(),
+            app_version: "1".into(),
+            on_capture: Some(Arc::new(move |url| sink.lock().unwrap().push(url))),
+        },
+        manager,
+    )
+    .unwrap();
+    let mut c = Client::authed_version(&dir, "1").await;
+    let reply = c.call(json!({ "id": "c", "type": "captureMedia", "payload": { "url": "https://video.example/watch?v=1" } })).await;
+    assert_eq!(reply["payload"]["opened"], true);
+    assert_eq!(*seen.lock().unwrap(), ["https://video.example/watch?v=1"]);
+}
+
+#[tokio::test]
+async fn capture_without_a_hook_is_not_supported() {
+    let e = env().await;
+    let mut c = Client::authed(&e.dir).await;
+    let reply = c.call(json!({ "id": "c", "type": "captureMedia", "payload": { "url": "https://video.example/v" } })).await;
+    assert_eq!(reply["error"]["code"], "NOT_SUPPORTED");
 }

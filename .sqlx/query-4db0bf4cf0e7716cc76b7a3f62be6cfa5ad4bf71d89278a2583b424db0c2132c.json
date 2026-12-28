@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT d.id AS \"id!\", d.status, d.paused_by_user, d.pause_note, d.filename,\n                d.destination_dir, d.file_path, d.total_bytes, d.downloaded_bytes, d.speed_bps,\n                d.connections, d.speed_limit_bps, d.checksum, d.error_code, d.error_message,\n                d.created_at AS \"created_at: DateTime<Utc>\",\n                d.started_at AS \"started_at: DateTime<Utc>\",\n                d.completed_at AS \"completed_at: DateTime<Utc>\",\n                s.url, s.safe_headers, s.had_sensitive_headers, s.origin,\n                r.engine_ref AS \"engine_ref?\", d.priority\n              FROM downloads d\n              JOIN download_sources s ON s.download_id = d.id\n              LEFT JOIN download_engine_refs r ON r.download_id = d.id AND r.engine = 'aria2'\n              WHERE (?1 IS NULL OR d.id = ?1) AND d.removed_at IS NULL\n              ORDER BY d.created_at DESC",
+  "query": "SELECT d.id AS \"id!\", d.status, d.paused_by_user, d.pause_note, d.filename,\n                d.destination_dir, d.file_path, d.total_bytes, d.downloaded_bytes, d.speed_bps,\n                d.connections, d.speed_limit_bps, d.checksum, d.error_code, d.error_message,\n                d.created_at AS \"created_at: DateTime<Utc>\",\n                d.started_at AS \"started_at: DateTime<Utc>\",\n                d.completed_at AS \"completed_at: DateTime<Utc>\",\n                s.url, s.safe_headers, s.had_sensitive_headers, s.origin,\n                r.engine_ref AS \"engine_ref?\", r.engine AS \"engine?\", d.priority, d.kind,\n                d.media_options, m.title AS \"title?\", m.thumbnail_url AS \"thumbnail?\"\n              FROM downloads d\n              JOIN download_sources s ON s.download_id = d.id\n              LEFT JOIN download_engine_refs r ON r.download_id = d.id\n              LEFT JOIN media_metadata m ON m.download_id = d.id\n              WHERE (?1 IS NULL OR d.id = ?1) AND d.removed_at IS NULL\n              ORDER BY d.created_at DESC",
   "describe": {
     "columns": [
       {
@@ -257,13 +257,68 @@
         }
       },
       {
-        "name": "priority",
+        "name": "engine?",
         "ordinal": 23,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_engine_refs",
+            "name": "engine"
+          }
+        }
+      },
+      {
+        "name": "priority",
+        "ordinal": 24,
         "type_info": "Integer",
         "origin": {
           "Table": {
             "table": "downloads",
             "name": "priority"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 25,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "media_options",
+        "ordinal": 26,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "media_options"
+          }
+        }
+      },
+      {
+        "name": "title?",
+        "ordinal": 27,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media_metadata",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "thumbnail?",
+        "ordinal": 28,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media_metadata",
+            "name": "thumbnail_url"
           }
         }
       }
@@ -295,8 +350,13 @@
       false,
       false,
       true,
-      false
+      true,
+      false,
+      false,
+      true,
+      true,
+      true
     ]
   },
-  "hash": "586308668a02530dc0f93c312b2f5cf681a94c4ae423e3ef86b0e4f63a7cbbdc"
+  "hash": "4db0bf4cf0e7716cc76b7a3f62be6cfa5ad4bf71d89278a2583b424db0c2132c"
 }

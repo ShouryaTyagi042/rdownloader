@@ -42,6 +42,9 @@ pub enum CoreError {
     #[error(transparent)]
     Engine(#[from] EngineError),
 
+    #[error(transparent)]
+    Extraction(#[from] crate::media::ExtractionError),
+
     #[error("the file is no longer at {}", .0.display())]
     FileMissing(std::path::PathBuf),
 }

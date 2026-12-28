@@ -27,6 +27,8 @@ enum Call {
 
 #[derive(Default)]
 struct RecordingEngine {
+    /// Defaults to aria2 (the file engine).
+    media_engine: bool,
     calls: Mutex<Vec<Call>>,
     next_add_error: Mutex<Option<EngineError>>,
     next_resume_error: Mutex<Option<EngineError>>,
@@ -61,7 +63,11 @@ impl RecordingEngine {
 #[async_trait]
 impl DownloadEngine for RecordingEngine {
     fn kind(&self) -> EngineKind {
-        EngineKind::Aria2
+        if self.media_engine {
+            EngineKind::YtDlp
+        } else {
+            EngineKind::Aria2
+        }
     }
     fn new_ref(&self) -> EngineRef {
         EngineRef(format!(
@@ -869,4 +875,180 @@ async fn recovery_resubmits_in_queue_order() {
         .collect();
     assert_eq!(order, ["/urgent", "/old", "/new"]);
     let _ = (old, new);
+}
+
+fn media_request(url: &str) -> AddDownloadRequest {
+    AddDownloadRequest {
+        url: url.into(),
+        media: Some(crate::media::MediaSelection {
+            format: "137+140".into(),
+            audio_format: None,
+            subtitles: vec!["en".into()],
+        }),
+        media_info: Some(crate::media::MediaInfo {
+            title: Some("Conference talk".into()),
+            duration: Some(1800.0),
+            ..crate::media::MediaInfo::default()
+        }),
+        ..AddDownloadRequest::default()
+    }
+}
+
+async fn two_engines() -> (Harness, Arc<RecordingEngine>, DownloadManager) {
+    let h = harness().await;
+    let media = Arc::new(RecordingEngine {
+        media_engine: true,
+        ..RecordingEngine::default()
+    });
+    let manager = DownloadManager::with_engines(
+        h.db.clone(),
+        vec![h.engine.clone(), media.clone()],
+        h.downloads.clone(),
+    );
+    (h, media, manager)
+}
+
+#[tokio::test]
+async fn media_downloads_go_to_the_media_engine() {
+    let (h, media, manager) = two_engines().await;
+
+    let task = manager
+        .add(media_request("https://video.example/watch?v=1"))
+        .await
+        .unwrap();
+
+    assert_eq!(task.kind, crate::download::DownloadKind::Media);
+    assert_eq!(task.title.as_deref(), Some("Conference talk"));
+    assert!(
+        h.engine.adds().is_empty(),
+        "file engine must not see media downloads"
+    );
+    let sent = media.adds();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].media.as_ref().unwrap().format, "137+140");
+}
+
+#[tokio::test]
+async fn media_lifecycle_runs_through_extracting_and_processing() {
+    let (_h, media, manager) = two_engines().await;
+    let task = manager
+        .add(media_request("https://video.example/watch?v=2"))
+        .await
+        .unwrap();
+    let engine_ref = media.adds()[0].engine_ref.clone();
+    let send = |event| EngineEvent::Task {
+        engine_ref: engine_ref.clone(),
+        event,
+    };
+
+    manager
+        .handle_engine_event_from(EngineKind::YtDlp, send(EngineTaskEvent::Extracting))
+        .await;
+    assert_eq!(
+        manager.get(task.id).await.unwrap().state,
+        DownloadState::Extracting
+    );
+    manager
+        .handle_engine_event_from(EngineKind::YtDlp, send(EngineTaskEvent::Started))
+        .await;
+    manager
+        .handle_engine_event_from(EngineKind::YtDlp, send(EngineTaskEvent::Processing))
+        .await;
+    assert_eq!(
+        manager.get(task.id).await.unwrap().state,
+        DownloadState::Processing
+    );
+    manager
+        .handle_engine_event_from(EngineKind::YtDlp, send(EngineTaskEvent::Completed))
+        .await;
+    assert!(matches!(
+        manager.get(task.id).await.unwrap().state,
+        DownloadState::Completed { .. }
+    ));
+}
+
+#[tokio::test]
+async fn events_from_one_engine_never_touch_the_other_engines_downloads() {
+    let (h, media, manager) = two_engines().await;
+    let file = manager.add(req("https://example.com/a.zip")).await.unwrap();
+    let file_ref = h.engine.adds()[0].engine_ref.clone();
+    let _ = media;
+    // Same ref string reported by the *media* engine must be ignored.
+    manager
+        .handle_engine_event_from(
+            EngineKind::YtDlp,
+            EngineEvent::Task {
+                engine_ref: file_ref,
+                event: EngineTaskEvent::Started,
+            },
+        )
+        .await;
+    assert_eq!(
+        manager.get(file.id).await.unwrap().state,
+        DownloadState::Queued
+    );
+}
+
+#[tokio::test]
+async fn recovery_is_per_engine() {
+    let (h, media, manager) = two_engines().await;
+    manager.add(req("https://example.com/a.zip")).await.unwrap();
+    manager
+        .add(media_request("https://video.example/watch?v=3"))
+        .await
+        .unwrap();
+
+    let files = Arc::new(RecordingEngine::default());
+    let media2 = Arc::new(RecordingEngine {
+        media_engine: true,
+        ..RecordingEngine::default()
+    });
+    let restarted = DownloadManager::with_engines(
+        h.db.clone(),
+        vec![files.clone(), media2.clone()],
+        h.downloads.clone(),
+    );
+    restarted
+        .handle_engine_event_from(EngineKind::YtDlp, EngineEvent::Ready)
+        .await;
+
+    assert_eq!(
+        media2.adds().len(),
+        1,
+        "media engine resubmits its own download"
+    );
+    assert!(files.adds().is_empty(), "file engine wasn't ready yet");
+    assert_eq!(media2.adds()[0].media.as_ref().unwrap().subtitles, ["en"]);
+    let _ = media;
+}
+
+#[tokio::test]
+async fn invalid_media_selections_are_rejected() {
+    let (_h, media, manager) = two_engines().await;
+    let mut bad = media_request("https://video.example/watch?v=4");
+    bad.media.as_mut().unwrap().format = "--exec=rm".into();
+    assert!(matches!(
+        manager.add(bad).await,
+        Err(CoreError::Validation(_))
+    ));
+    assert!(media.adds().is_empty());
+}
+
+#[tokio::test]
+async fn media_needs_a_media_engine_and_extraction_needs_an_extractor() {
+    let h = harness().await;
+    assert!(matches!(
+        h.manager
+            .add(media_request("https://video.example/watch?v=5"))
+            .await,
+        Err(CoreError::Engine(EngineError::Unavailable(_)))
+    ));
+    assert!(matches!(
+        h.manager.extract("https://video.example/watch?v=5").await,
+        Err(CoreError::Extraction(e)) if e.kind == crate::media::ExtractionErrorKind::ToolMissing
+    ));
+    assert!(matches!(
+        h.manager.extract("ftp://x/y").await,
+        Err(CoreError::Validation(_))
+    ));
 }

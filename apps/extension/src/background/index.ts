@@ -14,6 +14,7 @@ import { HOST_NAME, NativeBridge, NativeError } from "./native-bridge";
 
 const POPUP_URL = chrome.runtime.getURL("popup.html");
 const MENU_ID = "rdownloader-download";
+const CAPTURE_MENU_ID = "rdownloader-capture";
 const ALL_URLS = { origins: ["<all_urls>"] };
 const IDLE_DISCONNECT_MS = 60_000;
 
@@ -219,6 +220,14 @@ async function handlePopup(message: PopupMessage): Promise<unknown> {
       }
       return results;
     }
+    case "popup.capture": {
+      await ensureConnected();
+      const tab = await chrome.tabs.get(message.tabId).catch(() => undefined);
+      const pageUrl = tab?.url && isHttpUrl(tab.url) ? tab.url : undefined;
+      const url = message.url ?? pageUrl;
+      if (!url || !isHttpUrl(url)) throw new Error("This page can't be opened in RDownloader.");
+      return bridge.capture(url, pageUrl);
+    }
     case "popup.control":
       await ensureConnected();
       return bridge.control(message.action, message.downloadId);
@@ -285,9 +294,33 @@ chrome.runtime.onInstalled.addListener(() => {
     title: "Download with RDownloader",
     contexts: ["link", "video", "audio", "image"],
   });
+  chrome.contextMenus.create({
+    id: CAPTURE_MENU_ID,
+    title: "Open in RDownloader Media Capture",
+    contexts: ["page", "link", "video", "audio"],
+  });
 });
 
 chrome.contextMenus.onClicked.addListener((info) => {
+  if (info.menuItemId === CAPTURE_MENU_ID) {
+    const target = info.linkUrl ?? info.srcUrl ?? info.pageUrl;
+    const page = info.pageUrl && isHttpUrl(info.pageUrl) ? info.pageUrl : undefined;
+    if (!target || !isHttpUrl(target)) {
+      notify(
+        "unsupported",
+        "Can't open this",
+        "Only http and https pages can be opened in RDownloader.",
+      );
+      return;
+    }
+    void ready
+      .then(() => ensureConnected())
+      .then(() => bridge.capture(target, page))
+      .catch((error: unknown) => {
+        notify("capture-failed", "Couldn't open RDownloader", describe(error));
+      });
+    return;
+  }
   if (info.menuItemId !== MENU_ID) return;
   const url = info.linkUrl ?? info.srcUrl;
   if (!url || !isHttpUrl(url)) {

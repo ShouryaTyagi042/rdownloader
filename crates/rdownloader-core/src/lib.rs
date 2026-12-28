@@ -11,6 +11,7 @@ pub mod engine_settings;
 pub mod error;
 pub mod ipc;
 pub mod manager;
+pub mod media;
 pub mod repository;
 pub mod settings;
 pub mod task;

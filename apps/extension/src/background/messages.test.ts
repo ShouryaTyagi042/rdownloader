@@ -53,6 +53,14 @@ describe("authorize", () => {
     ).toBeNull();
   });
 
+  it("accepts capture requests from the popup only", () => {
+    const capture = { type: "popup.capture", tabId: 3, url: "https://v.example/watch?v=1" };
+    expect(authorize(capture, { id: ID, url: POPUP }, ID, POPUP)?.from).toBe("popup");
+    expect(
+      authorize(capture, { id: ID, url: "https://evil.example/", tab: { id: 3 } }, ID, POPUP),
+    ).toBeNull();
+  });
+
   it("refuses malformed and oversized messages", () => {
     expect(
       authorize({ type: "popup.download", tabId: 1, items: [] }, { id: ID, url: POPUP }, ID, POPUP),

@@ -478,6 +478,7 @@ mod tests {
             start_paused: true,
             connections: Some(20),
             speed_limit_bps: Some(1024),
+            media: None,
         };
         let o = add_options(&request);
         assert_eq!(o["gid"], "00000000000000ab");
@@ -503,6 +504,7 @@ mod tests {
             start_paused: false,
             connections: None,
             speed_limit_bps: None,
+            media: None,
         };
         let o = add_options(&request);
         assert_eq!(o.len(), 2);

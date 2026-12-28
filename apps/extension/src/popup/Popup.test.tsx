@@ -15,6 +15,7 @@ function actions(): PopupActions {
     control: vi.fn(() => Promise.resolve()),
     enableDetection: vi.fn(() => Promise.resolve()),
     reconnect: vi.fn(() => Promise.resolve()),
+    capture: vi.fn(() => Promise.resolve()),
   };
 }
 
@@ -83,7 +84,7 @@ describe("Popup", () => {
     );
     expect(screen.getByText("On this page (2)")).toBeInTheDocument();
     expect(screen.getByLabelText("Select live.m3u8")).toBeDisabled();
-    expect(screen.getByText(/needs extraction/)).toBeInTheDocument();
+    expect(screen.getByText(/open in the app to choose a format/)).toBeInTheDocument();
 
     await user.click(screen.getByLabelText("Select a.mp4"));
     await user.click(screen.getByRole("button", { name: "Download selected (1)" }));
@@ -127,5 +128,15 @@ describe("Popup", () => {
     render(<Popup state={state()} actions={a} />);
     await user.click(screen.getByRole("button", { name: /Scan page/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent("chrome:// URL");
+  });
+
+  it("sends the page or a stream to Media Capture", async () => {
+    const user = userEvent.setup();
+    const a = actions();
+    render(<Popup state={state({ media: [media("https://e.com/live.m3u8")] })} actions={a} />);
+    await user.click(screen.getByRole("button", { name: "Open in app" }));
+    expect(a.capture).toHaveBeenCalledWith("https://e.com/live.m3u8");
+    await user.click(screen.getByRole("button", { name: /Send this page to RDownloader/ }));
+    expect(a.capture).toHaveBeenLastCalledWith();
   });
 });

@@ -1,8 +1,44 @@
 # Implementation status
 
-**Current phase:** Phase 3 complete. Phase 4 (media extraction with yt-dlp) is next.
+**Current phase:** Phase 4 complete. Phase 5 (playlists and batch downloading) is next.
 **Last successful verification:** 2026-12-28 on macOS (Apple Silicon), Rust 1.101.0, Node 22.16.0,
 pnpm 10.34.10, aria2 1.37.0, Playwright 1.66 (WebKit).
+
+## Phase 4: Media extraction engine ✅
+
+### Completed
+
+| Requirement                                               | Where                                                                           | Verified by                                               |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| URL extraction; site metadata, title, thumbnail, duration | `extract.rs` (`yt-dlp -J`), `MediaExtractionResult`                             | fixture tests; real yt-dlp test                           |
+| Available formats, resolution, codec info                 | `MediaFormat` (kind, size, codecs, fps); quality options in `capture-model.ts`  | fixture + model tests                                     |
+| Audio-only options                                        | `AudioFormat` (original, mp3, m4a, opus, flac, wav)                             | real MP3 conversion test (processing stage)               |
+| Playlist detection and metadata                           | flat playlist → `PlaylistInfo`                                                  | fixture test; Vitest (open an entry)                      |
+| Subtitle discovery and language selection                 | uploaded vs auto-generated; `--write-subs --sub-langs`                          | fixture + args tests; Vitest                              |
+| Extraction error handling                                 | 11 categories with explanations; DRM and live refused                           | classifier tests; Vitest; Playwright                      |
+| Choose quality and format before downloading              | Media Capture screen                                                            | Vitest; Playwright (WebKit)                               |
+| FFmpeg merging of separate audio and video                | `--ffmpeg-location`, `--merge-output-format mp4/mkv`, `137+140`-style selectors | args tests; real tests                                    |
+| No DRM or access-control bypass                           | DRM formats dropped, DRM-only → error, no cookies, `--ignore-config`            | tests; ADR 0009                                           |
+| Extension hand-off                                        | `captureMedia` protocol command → app hook                                      | bridge tests; extension Playwright (real host + headless) |
+
+### Verification (2026-12-28)
+
+| Check                                                                      | Result                                                                                                                                                                                                                                                 |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Format, typecheck, lint (ESLint 0 warnings, clippy pedantic `-D warnings`) | ✅                                                                                                                                                                                                                                                     |
+| Rust tests                                                                 | ✅ 214: core 117, yt-dlp unit 14, **real yt-dlp + FFmpeg 8**, aria2 unit 21, **real aria2 11 + end-to-end 4**, bridge 12, host 7, protocol 12, IPC 8                                                                                                   |
+| TS tests                                                                   | ✅ 206 (desktop 108, extension 49, shared 49)                                                                                                                                                                                                          |
+| Playwright                                                                 | ✅ desktop 8 (WebKit, including the capture flow); extension 6 (Chromium, real host, headless backend with aria2 and yt-dlp, including captureMedia)                                                                                                   |
+| Real app                                                                   | ✅ backend healthy; the real host's `captureMedia` returned `{opened: true}`. ⚠️ No window screenshot: the Mac's screen was **locked**, so macOS didn't paint the window. The production frontend bundle was checked separately in WebKit and renders. |
+
+### Phase 4 known limitations
+
+1. **The real window wasn't visually checked this phase** because the screen was locked. Please open Media Capture once and fetch a link.
+2. **The global speed limit applies per media download** (yt-dlp has no shared limit). aria2 downloads share it.
+3. **Live streams and sign-in-only media are refused** by design; DRM is never bypassed.
+4. **Playlists can be browsed and opened entry by entry**, but downloading a whole playlist is Phase 5.
+5. **Remote thumbnails**: the app's content security policy now allows `https:`/`http:` for images only. Viewing a preview makes a request to the site's image server.
+6. **The tests use direct media files (yt-dlp's generic extractor)**, so they stay offline and reproducible. Site-specific extractors (YouTube etc.) aren't exercised by automated tests; their output shapes are covered by recorded JSON fixtures.
 
 ## Phase 3: Chrome extension and Native Messaging ✅
 

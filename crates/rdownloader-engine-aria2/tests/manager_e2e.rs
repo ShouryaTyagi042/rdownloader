@@ -50,7 +50,7 @@ impl App {
         tokio::time::timeout(TIMEOUT, async {
             loop {
                 match self.events.recv().await {
-                    Ok(ManagerEvent::Task(task)) if task.id == id && pred(&task) => return task,
+                    Ok(ManagerEvent::Task(task)) if task.id == id && pred(&task) => return *task,
                     Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
                     Err(e) => panic!("event channel closed: {e}"),
                 }

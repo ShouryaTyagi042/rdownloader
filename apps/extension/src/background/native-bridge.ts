@@ -103,6 +103,11 @@ export class NativeBridge {
     return this.request(action, { downloadId });
   }
 
+  /** Opens a page in the app's Media Capture screen. */
+  capture(url: string, pageUrl?: string): Promise<unknown> {
+    return this.request("captureMedia", pageUrl ? { url, pageUrl } : { url });
+  }
+
   listDownloads(): Promise<unknown> {
     return this.request("listDownloads");
   }

@@ -11,9 +11,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use rdownloader_bridge::{Bridge, BridgeConfig};
+use rdownloader_core::engine::EngineKind;
 use rdownloader_core::engine_settings::EngineSettings;
 use rdownloader_core::{Database, DownloadManager};
 use rdownloader_engine_aria2::{Aria2Config, Aria2Engine};
+use rdownloader_engine_ytdlp::{YtDlpConfig, YtDlpEngine};
 use rdownloader_protocol::paths;
 
 #[tokio::main]
@@ -41,12 +43,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         EngineSettings::default(),
         tx,
     );
-    let manager = DownloadManager::new(db.clone(), Arc::new(engine), downloads);
-    manager.start(rx);
+    let (ytx, yrx) = tokio::sync::mpsc::unbounded_channel();
+    let ytdlp = Arc::new(YtDlpEngine::start(
+        &YtDlpConfig::default(),
+        EngineSettings::default(),
+        ytx,
+    ));
+    let manager =
+        DownloadManager::with_engines(db.clone(), vec![Arc::new(engine), ytdlp.clone()], downloads);
+    manager.set_extractor(ytdlp);
+    manager.start_with(vec![(EngineKind::Aria2, rx), (EngineKind::YtDlp, yrx)]);
     let bridge = Bridge::start(
         BridgeConfig {
             dir: paths::bridge_dir(),
             app_version: env!("CARGO_PKG_VERSION").into(),
+            // No window here: report capture requests on stdout instead.
+            on_capture: Some(Arc::new(|url: String| {
+                println!("RDOWNLOADER_CAPTURE {url}");
+            })),
         },
         manager.clone(),
     )?;

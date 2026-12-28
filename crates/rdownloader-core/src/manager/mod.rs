@@ -22,14 +22,15 @@ use tokio::task::JoinHandle;
 
 use crate::db::Database;
 use crate::download::{
-    AddDownloadRequest, DownloadError, DownloadId, DownloadState, DownloadTask, GlobalStats,
-    HttpHeader, ProgressUpdate, QueuePosition,
+    AddDownloadRequest, DownloadError, DownloadId, DownloadKind, DownloadState, DownloadTask,
+    GlobalStats, HttpHeader, ProgressUpdate, QueuePosition,
 };
 use crate::engine::{
     DownloadEngine, EngineAddRequest, EngineError, EngineEvent, EngineHealth, EngineKind,
 };
 use crate::engine_settings::{ENGINE_SETTINGS_KEY, EngineSettings};
 use crate::error::{CoreError, Result};
+use crate::media::{ExtractionError, ExtractionErrorKind, MediaExtractionResult, MediaExtractor};
 use crate::repository::{
     DownloadRecord, DownloadRepository, NewDownload, ProgressRecord, Transition,
 };
@@ -46,7 +47,7 @@ const PERSIST_EVERY: u32 = 5;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ManagerEvent {
     /// A download was created or changed state.
-    Task(DownloadTask),
+    Task(Box<DownloadTask>),
     /// Live progress for in-flight downloads plus engine-wide counters.
     Progress {
         updates: Vec<ProgressUpdate>,
@@ -65,7 +66,10 @@ pub struct DownloadManager {
 struct Inner {
     repo: DownloadRepository,
     settings: SettingsRepository,
-    engine: Arc<dyn DownloadEngine>,
+    /// Download engines; the first handles plain files, others by kind.
+    engines: Vec<Arc<dyn DownloadEngine>>,
+    /// Reads media pages (yt-dlp). Optional: the app works without it.
+    extractor: std::sync::OnceLock<Arc<dyn MediaExtractor>>,
     /// The OS Downloads folder, used when settings don't name one.
     os_download_dir: PathBuf,
     events: broadcast::Sender<ManagerEvent>,
@@ -76,9 +80,9 @@ struct Inner {
     ops: tokio::sync::Mutex<()>,
     shutdown: watch::Sender<bool>,
     background: Mutex<Vec<JoinHandle<()>>>,
-    /// False until the engine has been ready once; distinguishes app startup
-    /// from a mid-session engine restart.
-    started: std::sync::atomic::AtomicBool,
+    /// Engines that have been ready at least once; distinguishes app
+    /// startup from a mid-session engine restart.
+    started: Mutex<std::collections::HashSet<EngineKind>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -86,15 +90,29 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 impl DownloadManager {
+    /// A manager with a single engine (plain file downloads).
     #[must_use]
     pub fn new(db: Database, engine: Arc<dyn DownloadEngine>, os_download_dir: PathBuf) -> Self {
+        Self::with_engines(db, vec![engine], os_download_dir)
+    }
+
+    /// A manager with several engines. The first handles plain files; media
+    /// downloads go to the yt-dlp engine if one is present.
+    #[must_use]
+    pub fn with_engines(
+        db: Database,
+        engines: Vec<Arc<dyn DownloadEngine>>,
+        os_download_dir: PathBuf,
+    ) -> Self {
+        assert!(!engines.is_empty(), "at least one engine is required");
         let (events, _) = broadcast::channel(256);
         let (shutdown, _) = watch::channel(false);
         Self {
             inner: Arc::new(Inner {
                 repo: DownloadRepository::new(db.clone()),
                 settings: SettingsRepository::new(db),
-                engine,
+                engines,
+                extractor: std::sync::OnceLock::new(),
                 os_download_dir,
                 events,
                 live: Mutex::new(HashMap::new()),
@@ -102,16 +120,52 @@ impl DownloadManager {
                 ops: tokio::sync::Mutex::new(()),
                 shutdown,
                 background: Mutex::new(Vec::new()),
-                started: std::sync::atomic::AtomicBool::new(false),
+                started: Mutex::new(std::collections::HashSet::new()),
             }),
         }
     }
 
-    /// Starts consuming engine events and sampling progress.
+    /// Starts consuming the primary engine's events and sampling progress.
     pub fn start(&self, engine_events: mpsc::UnboundedReceiver<EngineEvent>) {
-        let events = tokio::spawn(self.clone().run_event_loop(engine_events));
-        let progress = tokio::spawn(self.clone().run_progress_loop());
-        lock(&self.inner.background).extend([events, progress]);
+        self.start_with(vec![(self.primary().kind(), engine_events)]);
+    }
+
+    /// Starts one event loop per engine plus the progress sampler.
+    pub fn start_with(&self, receivers: Vec<(EngineKind, mpsc::UnboundedReceiver<EngineEvent>)>) {
+        let mut handles: Vec<_> = receivers
+            .into_iter()
+            .map(|(kind, rx)| tokio::spawn(self.clone().run_event_loop(kind, rx)))
+            .collect();
+        handles.push(tokio::spawn(self.clone().run_progress_loop()));
+        lock(&self.inner.background).extend(handles);
+    }
+
+    /// Enables media extraction. Call once, before use.
+    pub fn set_extractor(&self, extractor: Arc<dyn MediaExtractor>) {
+        let _ = self.inner.extractor.set(extractor);
+    }
+
+    /// Reads what a media page offers (formats, subtitles, playlist).
+    pub async fn extract(&self, raw_url: &str) -> Result<MediaExtractionResult> {
+        let url = crate::validation::validate_url(raw_url)?;
+        let extractor = self.inner.extractor.get().ok_or_else(|| {
+            CoreError::Extraction(ExtractionError::new(
+                ExtractionErrorKind::ToolMissing,
+                "Media extraction isn't available: yt-dlp wasn't found.",
+            ))
+        })?;
+        extractor.extract(&url).await.map_err(CoreError::Extraction)
+    }
+
+    /// Health of the media (yt-dlp) engine, if configured.
+    #[must_use]
+    pub fn media_health(&self) -> EngineHealth {
+        self.engine(EngineKind::YtDlp).map_or_else(
+            |_| EngineHealth::Unavailable {
+                reason: "yt-dlp isn't configured".into(),
+            },
+            |e| e.health(),
+        )
     }
 
     #[must_use]
@@ -121,7 +175,7 @@ impl DownloadManager {
 
     #[must_use]
     pub fn health(&self) -> EngineHealth {
-        self.inner.engine.health()
+        self.primary().health()
     }
 
     /// Every download, newest first, with live progress applied.
@@ -135,8 +189,18 @@ impl DownloadManager {
         Ok(self.view(&record))
     }
 
+    /// Counters summed over every engine.
     pub async fn global_stats(&self) -> Result<GlobalStats> {
-        Ok(self.inner.engine.global_stats().await?)
+        let mut total = self.primary().global_stats().await?;
+        for engine in self.inner.engines.iter().skip(1) {
+            if let Ok(s) = engine.global_stats().await {
+                total.download_speed_bps += s.download_speed_bps;
+                total.active += s.active;
+                total.waiting += s.waiting;
+                total.stopped += s.stopped;
+            }
+        }
+        Ok(total)
     }
 
     pub async fn add(&self, request: AddDownloadRequest) -> Result<DownloadTask> {
@@ -145,7 +209,13 @@ impl DownloadManager {
         let valid = validate_request(&request, &default_dir)?;
 
         let id = DownloadId::new();
-        let engine_ref = self.inner.engine.new_ref();
+        let (kind, engine_kind) = if valid.media.is_some() {
+            (DownloadKind::Media, EngineKind::YtDlp)
+        } else {
+            (DownloadKind::File, self.primary().kind())
+        };
+        let engine = self.engine(engine_kind)?.clone();
+        let engine_ref = engine.new_ref();
         let initial_status = if valid.start_paused {
             TaskStatus::Paused
         } else {
@@ -165,7 +235,10 @@ impl DownloadManager {
                 had_sensitive_headers: !valid.sensitive_headers.is_empty(),
                 origin: valid.origin,
                 page_url: valid.page_url.clone(),
-                engine: self.inner.engine.kind(),
+                kind,
+                media: valid.media.clone(),
+                media_info: valid.media_info.clone(),
+                engine: engine_kind,
                 engine_ref: engine_ref.clone(),
                 initial_status,
             })
@@ -176,9 +249,7 @@ impl DownloadManager {
 
         let mut headers = valid.safe_headers;
         headers.extend(valid.sensitive_headers);
-        let result = self
-            .inner
-            .engine
+        let result = engine
             .add(EngineAddRequest {
                 engine_ref,
                 url: valid.url,
@@ -189,6 +260,7 @@ impl DownloadManager {
                 start_paused: valid.start_paused,
                 connections: valid.connections,
                 speed_limit_bps: valid.speed_limit_bps,
+                media: valid.media,
             })
             .await;
         self.after_submit(id, result).await?;
@@ -220,12 +292,12 @@ impl DownloadManager {
             from => return Err(invalid(from, TaskStatus::Paused)),
         }
         if let Some(engine_ref) = &record.engine_ref {
-            match self.inner.engine.pause(engine_ref).await {
+            match self.engine(record.engine)?.pause(engine_ref).await {
                 // Unknown to a restarted or missing engine: resume re-adds it.
                 Ok(()) | Err(EngineError::NotFound(_) | EngineError::Unavailable(_)) => {}
                 Err(e) => return Err(e.into()),
             }
-            self.sync_progress(id, engine_ref).await;
+            self.sync_progress(record.engine, id, engine_ref).await;
         }
         let ctx = Transition {
             by_user: true,
@@ -250,7 +322,7 @@ impl DownloadManager {
             .engine_ref
             .clone()
             .ok_or_else(|| CoreError::Corrupt(format!("download {id}: no engine ref")))?;
-        let resubmit = match self.inner.engine.resume(&engine_ref).await {
+        let resubmit = match self.engine(record.engine)?.resume(&engine_ref).await {
             Ok(()) | Err(EngineError::Unavailable(_)) => false,
             Err(EngineError::NotFound(_)) => true,
             Err(e) => return Err(e.into()),
@@ -278,7 +350,7 @@ impl DownloadManager {
         }
         record.status.transition(TaskStatus::Cancelled)?;
         if let Some(engine_ref) = &record.engine_ref {
-            match self.inner.engine.cancel(engine_ref).await {
+            match self.engine(record.engine)?.cancel(engine_ref).await {
                 Ok(()) | Err(EngineError::NotFound(_) | EngineError::Unavailable(_)) => {}
                 Err(e) => return Err(e.into()),
             }
@@ -335,10 +407,13 @@ impl DownloadManager {
             .settings
             .set(ENGINE_SETTINGS_KEY, &settings)
             .await?;
-        match self.inner.engine.apply_settings(&settings).await {
-            Ok(()) | Err(EngineError::Unavailable(_)) => Ok(settings),
-            Err(e) => Err(e.into()),
+        for engine in &self.inner.engines {
+            match engine.apply_settings(&settings).await {
+                Ok(()) | Err(EngineError::Unavailable(_)) => {}
+                Err(e) => return Err(e.into()),
+            }
         }
+        Ok(settings)
     }
 
     /// Stops background work, saves progress and shuts the engine down so
@@ -355,11 +430,14 @@ impl DownloadManager {
                 .filter(|r| r.status == TaskStatus::Downloading)
             {
                 if let Some(engine_ref) = &record.engine_ref {
-                    self.sync_progress(record.id, engine_ref).await;
+                    self.sync_progress(record.engine, record.id, engine_ref)
+                        .await;
                 }
             }
         }
-        self.inner.engine.shutdown().await;
+        for engine in &self.inner.engines {
+            engine.shutdown().await;
+        }
         tracing::info!("download manager stopped");
     }
 
@@ -384,14 +462,22 @@ impl DownloadManager {
         })?;
         let url = url::Url::parse(&record.url)
             .map_err(|e| EngineError::Rejected(format!("stored URL is invalid: {e}")))?;
+        let engine = self
+            .engine(record.engine)
+            .map_err(|_| {
+                EngineError::Unavailable(format!(
+                    "{} engine isn't configured",
+                    record.engine.as_str()
+                ))
+            })?
+            .clone();
         // The engine may still hold a finished entry under this ref.
-        let _ = self.inner.engine.forget(&engine_ref).await;
+        let _ = engine.forget(&engine_ref).await;
         let mut headers = record.safe_headers.clone();
         if let Some(secret) = lock(&self.inner.secrets).get(&record.id) {
             headers.extend(secret.iter().cloned());
         }
-        self.inner
-            .engine
+        engine
             .add(EngineAddRequest {
                 engine_ref,
                 url,
@@ -402,6 +488,7 @@ impl DownloadManager {
                 start_paused,
                 connections: record.connections,
                 speed_limit_bps: record.speed_limit_bps,
+                media: record.media.clone(),
             })
             .await
     }
@@ -438,8 +525,16 @@ impl DownloadManager {
     }
 
     /// Reads the engine's current numbers for one download and stores them.
-    async fn sync_progress(&self, id: DownloadId, engine_ref: &crate::engine::EngineRef) {
-        if let Ok(snapshot) = self.inner.engine.status(engine_ref).await {
+    async fn sync_progress(
+        &self,
+        kind: EngineKind,
+        id: DownloadId,
+        engine_ref: &crate::engine::EngineRef,
+    ) {
+        let Ok(engine) = self.engine(kind) else {
+            return;
+        };
+        if let Ok(snapshot) = engine.status(engine_ref).await {
             let progress = ProgressRecord {
                 downloaded_bytes: snapshot.downloaded_bytes,
                 total_bytes: snapshot.total_bytes,
@@ -475,12 +570,28 @@ impl DownloadManager {
     /// Emits the current state of a download and returns it.
     async fn publish(&self, id: DownloadId) -> Result<DownloadTask> {
         let task = self.get(id).await?;
-        let _ = self.inner.events.send(ManagerEvent::Task(task.clone()));
+        let _ = self
+            .inner
+            .events
+            .send(ManagerEvent::Task(Box::new(task.clone())));
         Ok(task)
     }
 
-    fn engine_kind(&self) -> EngineKind {
-        self.inner.engine.kind()
+    fn primary(&self) -> &Arc<dyn DownloadEngine> {
+        &self.inner.engines[0]
+    }
+
+    fn engine(&self, kind: EngineKind) -> Result<&Arc<dyn DownloadEngine>> {
+        self.inner
+            .engines
+            .iter()
+            .find(|e| e.kind() == kind)
+            .ok_or_else(|| {
+                CoreError::Engine(EngineError::Unavailable(format!(
+                    "the {} engine isn't available",
+                    kind.as_str()
+                )))
+            })
     }
 }
 

@@ -28,3 +28,5 @@ export const resumeAll = vi.fn<typeof Actual.resumeAll>();
 export const moveDownload = vi.fn<typeof Actual.moveDownload>();
 export const openDownload = vi.fn<typeof Actual.openDownload>();
 export const revealDownload = vi.fn<typeof Actual.revealDownload>();
+export const extractMedia = vi.fn<typeof Actual.extractMedia>();
+export const getMediaHealth = vi.fn<typeof Actual.getMediaHealth>();

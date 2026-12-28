@@ -7,10 +7,12 @@ use chrono::{DateTime, Utc};
 
 use crate::db::Database;
 use crate::download::{
-    Checksum, DownloadError, DownloadId, DownloadOrigin, DownloadState, DownloadTask, HttpHeader,
+    Checksum, DownloadError, DownloadId, DownloadKind, DownloadOrigin, DownloadState, DownloadTask,
+    HttpHeader,
 };
 use crate::engine::{EngineKind, EngineRef};
 use crate::error::{CoreError, Result};
+use crate::media::{MediaInfo, MediaSelection};
 use crate::task::TaskStatus;
 
 /// A download row joined with its source and engine reference.
@@ -40,6 +42,12 @@ pub struct DownloadRecord {
     pub completed_at: Option<DateTime<Utc>>,
     /// Queue order: higher runs first.
     pub priority: i64,
+    pub kind: DownloadKind,
+    /// Engine that owns this download.
+    pub engine: EngineKind,
+    pub media: Option<MediaSelection>,
+    pub title: Option<String>,
+    pub thumbnail: Option<String>,
 }
 
 impl DownloadRecord {
@@ -78,6 +86,9 @@ impl DownloadRecord {
             total_bytes: self.total_bytes,
             downloaded_bytes: self.downloaded_bytes,
             origin: self.origin,
+            kind: self.kind,
+            title: self.title.clone(),
+            thumbnail: self.thumbnail.clone(),
             priority: self.priority,
             created_at: self.created_at,
             started_at: self.started_at,
@@ -100,6 +111,9 @@ pub struct NewDownload {
     pub had_sensitive_headers: bool,
     pub origin: DownloadOrigin,
     pub page_url: Option<String>,
+    pub kind: DownloadKind,
+    pub media: Option<MediaSelection>,
+    pub media_info: Option<MediaInfo>,
     pub engine: EngineKind,
     pub engine_ref: EngineRef,
     /// `Queued`, or `Paused` when the request asked to start paused.
@@ -166,7 +180,12 @@ struct Row {
     had_sensitive_headers: i64,
     origin: String,
     engine_ref: Option<String>,
+    engine: Option<String>,
     priority: i64,
+    kind: String,
+    media_options: Option<String>,
+    title: Option<String>,
+    thumbnail: Option<String>,
 }
 
 impl TryFrom<Row> for DownloadRecord {
@@ -203,6 +222,24 @@ impl TryFrom<Row> for DownloadRecord {
             started_at: row.started_at,
             completed_at: row.completed_at,
             priority: row.priority,
+            kind: if row.kind == "media" {
+                DownloadKind::Media
+            } else {
+                DownloadKind::File
+            },
+            engine: if row.engine.as_deref() == Some("ytdlp") {
+                EngineKind::YtDlp
+            } else {
+                EngineKind::Aria2
+            },
+            media: row
+                .media_options
+                .as_deref()
+                .map(serde_json::from_str)
+                .transpose()
+                .map_err(|_| corrupt("invalid media options"))?,
+            title: row.title,
+            thumbnail: row.thumbnail,
         })
     }
 }
@@ -233,6 +270,37 @@ fn path_str(p: &std::path::Path) -> String {
     p.display().to_string()
 }
 
+/// Stores display metadata for a media download (inside the insert transaction).
+async fn insert_media_metadata(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    id: &str,
+    info: &MediaInfo,
+    now: DateTime<Utc>,
+) -> Result<()> {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let duration_ms = info.duration.map(|d| (d * 1000.0).round() as i64);
+    let width = info.width.map(i64::from);
+    let height = info.height.map(i64::from);
+    sqlx::query!(
+        r"INSERT INTO media_metadata (download_id, title, duration_ms, width, height, vcodec,
+            acodec, extractor, thumbnail_url, updated_at)
+          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        id,
+        info.title,
+        duration_ms,
+        width,
+        height,
+        info.vcodec,
+        info.acodec,
+        info.extractor,
+        info.thumbnail,
+        now
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 impl DownloadRepository {
     #[must_use]
     pub fn new(db: Database) -> Self {
@@ -258,12 +326,22 @@ impl DownloadRepository {
         let origin = new.origin.as_str();
         let engine = new.engine.as_str();
         let engine_ref = new.engine_ref.as_str();
+        let kind = new.kind.as_str();
+        let media_options = new
+            .media
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|source| CoreError::SettingEncode {
+                key: "media_options".into(),
+                source,
+            })?;
 
         let mut tx = self.db.pool().begin().await?;
         sqlx::query!(
             r"INSERT INTO downloads (id, status, paused_by_user, filename, destination_dir,
-                connections, speed_limit_bps, checksum, created_at, updated_at)
-              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+                connections, speed_limit_bps, checksum, created_at, updated_at, kind, media_options)
+              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11)",
             id,
             status,
             paused_by_user,
@@ -272,7 +350,9 @@ impl DownloadRepository {
             connections,
             speed_limit,
             checksum,
-            now
+            now,
+            kind,
+            media_options
         )
         .execute(&mut *tx)
         .await?;
@@ -307,6 +387,9 @@ impl DownloadRepository {
         )
         .execute(&mut *tx)
         .await?;
+        if let Some(info) = &new.media_info {
+            insert_media_metadata(&mut tx, &id, info, now).await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -322,10 +405,12 @@ impl DownloadRepository {
                 d.started_at AS "started_at: DateTime<Utc>",
                 d.completed_at AS "completed_at: DateTime<Utc>",
                 s.url, s.safe_headers, s.had_sensitive_headers, s.origin,
-                r.engine_ref AS "engine_ref?", d.priority
+                r.engine_ref AS "engine_ref?", r.engine AS "engine?", d.priority, d.kind,
+                d.media_options, m.title AS "title?", m.thumbnail_url AS "thumbnail?"
               FROM downloads d
               JOIN download_sources s ON s.download_id = d.id
-              LEFT JOIN download_engine_refs r ON r.download_id = d.id AND r.engine = 'aria2'
+              LEFT JOIN download_engine_refs r ON r.download_id = d.id
+              LEFT JOIN media_metadata m ON m.download_id = d.id
               WHERE (?1 IS NULL OR d.id = ?1) AND d.removed_at IS NULL
               ORDER BY d.created_at DESC"#,
             id
@@ -372,7 +457,7 @@ impl DownloadRepository {
     /// Number of downloads the engine is (or should be) working on.
     pub async fn count_in_flight(&self) -> Result<i64> {
         Ok(sqlx::query_scalar!(
-            r#"SELECT COUNT(*) AS "n!: i64" FROM downloads WHERE status IN ('queued', 'downloading')"#
+            r#"SELECT COUNT(*) AS "n!: i64" FROM downloads WHERE status IN ('queued', 'extracting', 'downloading', 'processing') AND removed_at IS NULL"#
         )
         .fetch_one(self.db.pool())
         .await?)
@@ -582,6 +667,9 @@ mod tests {
             had_sensitive_headers: true,
             origin: DownloadOrigin::Manual,
             page_url: None,
+            kind: DownloadKind::File,
+            media: None,
+            media_info: None,
             engine: EngineKind::Aria2,
             engine_ref: EngineRef(format!("{:016x}", rand_u64())),
             initial_status: status,
@@ -778,6 +866,41 @@ mod tests {
         assert_eq!(repo.queue_priority_bounds().await.unwrap(), (5, -2));
         assert_eq!(repo.get(a.id).await.unwrap().priority, 5);
         assert_eq!(repo.get(a.id).await.unwrap().to_task().priority, 5);
+    }
+
+    #[tokio::test]
+    async fn media_downloads_keep_options_engine_and_metadata() {
+        let (_d, repo) = repo().await;
+        let mut new = new_download(TaskStatus::Queued);
+        new.kind = DownloadKind::Media;
+        new.engine = EngineKind::YtDlp;
+        new.media = Some(MediaSelection {
+            format: "137+140".into(),
+            audio_format: None,
+            subtitles: vec!["en".into()],
+        });
+        new.media_info = Some(MediaInfo {
+            title: Some("A talk".into()),
+            thumbnail: Some("https://i.example/t.jpg".into()),
+            duration: Some(61.5),
+            ..MediaInfo::default()
+        });
+        repo.insert(&new).await.unwrap();
+
+        let rec = repo.get(new.id).await.unwrap();
+        assert_eq!(rec.engine, EngineKind::YtDlp);
+        assert_eq!(rec.kind, DownloadKind::Media);
+        assert_eq!(rec.media, new.media);
+        assert_eq!(rec.title.as_deref(), Some("A talk"));
+        assert_eq!(
+            repo.find_by_engine_ref(EngineKind::YtDlp, &new.engine_ref)
+                .await
+                .unwrap(),
+            Some(new.id)
+        );
+        let task = rec.to_task();
+        assert_eq!(task.kind, DownloadKind::Media);
+        assert_eq!(task.thumbnail.as_deref(), Some("https://i.example/t.jpg"));
     }
 
     #[tokio::test]

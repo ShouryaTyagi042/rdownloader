@@ -111,6 +111,7 @@ async fn start_app(root: &Path, bridge_dir: &Path, real_aria2: bool) -> (Downloa
         BridgeConfig {
             dir: bridge_dir.to_path_buf(),
             app_version: "test".into(),
+            on_capture: None,
         },
         manager.clone(),
     )

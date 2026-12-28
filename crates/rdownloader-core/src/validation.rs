@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use url::Url;
 
 use crate::download::{AddDownloadRequest, Checksum, DownloadOrigin, HttpHeader};
+use crate::media::{MediaInfo, MediaSelection};
 
 const MAX_URL_LEN: usize = 8192;
 const MAX_FILENAME_BYTES: usize = 255;
@@ -33,6 +34,8 @@ pub enum ValidationError {
     Header(String),
     #[error("checksum is not valid: {0}")]
     Checksum(String),
+    #[error("{0}")]
+    Media(String),
     #[error("a {0} download can't be removed; pause or cancel it first")]
     NotRemovable(&'static str),
     #[error("{field} must be between {min} and {max}")]
@@ -45,7 +48,7 @@ pub enum ValidationError {
 
 /// A request that passed validation. Headers are split by sensitivity so the
 /// caller can't persist credentials by accident.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ValidatedRequest {
     pub url: Url,
     pub filename: Option<String>,
@@ -58,6 +61,8 @@ pub struct ValidatedRequest {
     pub speed_limit_bps: Option<u64>,
     pub origin: DownloadOrigin,
     pub page_url: Option<String>,
+    pub media: Option<MediaSelection>,
+    pub media_info: Option<MediaInfo>,
 }
 
 pub fn validate_request(
@@ -102,6 +107,14 @@ pub fn validate_request(
         connections: request.connections,
         speed_limit_bps: request.speed_limit_bps.filter(|&bps| bps > 0),
         origin: request.origin.unwrap_or_default(),
+        media: match &request.media {
+            Some(m) => {
+                m.validate()?;
+                Some(m.clone())
+            }
+            None => None,
+        },
+        media_info: request.media_info.clone().map(MediaInfo::sanitized),
         page_url: request
             .page_url
             .as_deref()

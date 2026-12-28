@@ -10,13 +10,27 @@ use serde_json::{Value, json};
 /// Chrome's 1 MB message limit).
 pub const LIST_LIMIT: usize = 50;
 
+/// Called when the extension asks to open a page in Media Capture.
+pub type CaptureHook = std::sync::Arc<dyn Fn(String) + Send + Sync>;
+
 /// Runs one command. `Subscribe` is handled by the connection, not here.
 pub async fn dispatch(
     manager: &DownloadManager,
     app_version: &str,
+    on_capture: Option<&CaptureHook>,
     command: Command,
 ) -> Result<Value, ErrorBody> {
     match command {
+        Command::CaptureMedia(capture) => match on_capture {
+            Some(hook) => {
+                hook(capture.url);
+                Ok(json!({ "opened": true }))
+            }
+            None => Err(ErrorBody {
+                code: "NOT_SUPPORTED".into(),
+                message: "This RDownloader build can't open Media Capture.".into(),
+            }),
+        },
         Command::Ping => Ok(json!({ "appVersion": app_version, "engine": manager.health() })),
         Command::AddDownload(add) => {
             let request = AddDownloadRequest {

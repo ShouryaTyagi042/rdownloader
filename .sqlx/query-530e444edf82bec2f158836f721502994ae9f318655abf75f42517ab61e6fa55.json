@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO media_metadata (download_id, title, duration_ms, width, height, vcodec,\n            acodec, extractor, thumbnail_url, updated_at)\n          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 10
+    },
+    "nullable": []
+  },
+  "hash": "530e444edf82bec2f158836f721502994ae9f318655abf75f42517ab61e6fa55"
+}

@@ -10,6 +10,6 @@ mod dispatch;
 #[cfg(unix)]
 mod server;
 
-pub use dispatch::dispatch;
+pub use dispatch::{CaptureHook, dispatch};
 #[cfg(unix)]
 pub use server::{Bridge, BridgeConfig};
