@@ -1,0 +1,7 @@
+[env]
+# SQLx compile-time query checks use the committed `.sqlx/` query data, so a
+# build never needs a live database. `scripts/sqlx-prepare.sh` regenerates it.
+SQLX_OFFLINE = "true"
+
+# ts-rs writes generated TypeScript bindings here when `cargo test` runs.
+TS_RS_EXPORT_DIR = { value = "packages/shared/src/generated", relative = true }

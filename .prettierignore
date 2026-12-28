@@ -1,0 +1,8 @@
+target/
+dist/
+node_modules/
+pnpm-lock.yaml
+.sqlx/
+apps/desktop/src-tauri/gen/
+apps/desktop/src-tauri/icons/
+packages/shared/src/generated/

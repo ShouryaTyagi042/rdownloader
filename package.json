@@ -1,0 +1,38 @@
+{
+  "name": "rdownloader",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @rdownloader/desktop tauri dev",
+    "build": "pnpm --filter @rdownloader/desktop tauri build",
+    "build:debug": "pnpm --filter @rdownloader/desktop tauri build --debug",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm lint:ts && pnpm lint:rust",
+    "lint:ts": "eslint . --max-warnings 0",
+    "lint:rust": "cargo clippy --workspace --all-targets -- -D warnings",
+    "format": "prettier --write . && cargo fmt --all",
+    "format:check": "prettier --check . && cargo fmt --all -- --check",
+    "test": "pnpm test:ts && pnpm test:rust",
+    "test:ts": "pnpm -r test",
+    "test:rust": "cargo test --workspace",
+    "gen:types": "cargo test -p rdownloader-core export_bindings",
+    "gen:types:check": "pnpm gen:types && git diff --exit-code -- packages/shared/src/generated",
+    "db:prepare": "bash scripts/sqlx-prepare.sh",
+    "check": "pnpm format:check && pnpm typecheck && pnpm lint && pnpm test && pnpm gen:types:check"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.8",
+    "globals": "^17.15.1",
+    "prettier": "^3.10.3",
+    "prettier-plugin-tailwindcss": "^0.8.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.77.0"
+  }
+}

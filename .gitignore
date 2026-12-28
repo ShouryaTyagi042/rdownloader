@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Build output
+target/
+dist/
+apps/desktop/src-tauri/gen/schemas/
+
+# Local databases (dev + sqlx prepare scratch)
+*.db
+*.db-shm
+*.db-wal
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.log
+coverage/
