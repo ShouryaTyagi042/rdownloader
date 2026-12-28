@@ -76,6 +76,19 @@ React UI ── lib/ipc/commands.ts ──invoke──► src-tauri/commands.rs 
 - **Open and reveal** run in Rust by download id; the page has no opener permission (ADR 0007).
 - **UI end-to-end tests:** Playwright in WebKit against a test-only fake backend (`apps/desktop/tests/e2e`).
 
+## What Phase 3 added
+
+- `crates/rdownloader-protocol`: request types and validation, framing, bridge paths.
+- `crates/rdownloader-bridge`: the socket server started by the app. It has an `examples/headless.rs` backend without a window.
+- `crates/rdownloader-host`: the native messaging host binary.
+- `apps/extension` (MV3, React + Vite):
+  - service worker owning `connectNative`;
+  - on-demand content script for page scanning;
+  - optional network detection through `webRequest`;
+  - context menu, per-tab badge, popup, completion notifications.
+- `scripts/register-native-host.sh`: registers the host for Chrome, Chromium and Brave.
+- Downloads now record `download_sources.page_url`.
+
 ## Crate and package boundaries
 
 ```text
@@ -132,3 +145,4 @@ Recorded as ADRs in [`adr/`](adr/):
 5. [aria2 process, RPC security and shutdown](adr/0005-aria2-process-and-rpc.md)
 6. [The database is the source of truth; the app owns engine IDs](adr/0006-database-is-source-of-truth.md)
 7. [Open/reveal by id only, and UI end-to-end tests in WebKit](adr/0007-ui-capabilities-and-e2e-testing.md)
+8. [Native messaging through a host binary and an authenticated local socket](adr/0008-native-messaging-bridge.md)

@@ -164,6 +164,7 @@ impl DownloadManager {
                 safe_headers: valid.safe_headers.clone(),
                 had_sensitive_headers: !valid.sensitive_headers.is_empty(),
                 origin: valid.origin,
+                page_url: valid.page_url.clone(),
                 engine: self.inner.engine.kind(),
                 engine_ref: engine_ref.clone(),
                 initial_status,

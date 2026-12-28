@@ -105,12 +105,37 @@ restart always resumes.
 | `downloads://progress` | `{ updates: ProgressUpdate[], stats: GlobalStats }`                                                                     | about once a second while anything is in flight, plus one empty sample after |
 | `engine://health`      | `EngineHealth` (`starting` / `running {version}` / `restarting {attempt, reason}` / `unavailable {reason}` / `stopped`) | on change                                                                    |
 
-## Native Messaging (Phase 3, outline)
+## Native Messaging (Phase 3)
 
-- Framing: a 32-bit length in native byte order, then UTF-8 JSON. Our host caps commands at 64 KB.
-  Chrome caps host → extension messages at 1 MB.
-- Messages are a discriminated union on `type`, validated with Zod in the extension and serde in the
-  host: `ping`, `addDownload`, `listActive`, `subscribeProgress`, `cancel`, plus responses and events.
-  Unknown types are rejected.
-- The host forwards to the app over a Unix socket / named pipe, authenticated with a per-install token
-  in a 0600 file. No HTTP endpoint exists.
+Transport and security: [ADR 0008](adr/0008-native-messaging-bridge.md). Rust:
+`crates/rdownloader-protocol`. TypeScript: `packages/shared/src/protocol/messages.ts`. Both are tested
+against `packages/shared/fixtures/protocol/requests.json`.
+
+**Framing.** Chrome ↔ host: a 32-bit native-endian length, then UTF-8 JSON. Requests are at most 64 KB,
+and host → Chrome messages are at most 1 MB. Host ↔ app: newline-delimited JSON, opened by
+`{"version":1,"token":"…"}` → `{"version":1,"appVersion":"…"}`.
+
+**Requests** (`{ id, type, payload? }`, with `id` matching `[A-Za-z0-9_-]{1,64}`; unknown fields rejected):
+
+| `type`                        | `payload`                                                                                        | Result payload                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| `ping`                        | —                                                                                                | `{ appVersion, engine: EngineHealth }` |
+| `addDownload`                 | `{ url, filename?, referrer?, pageUrl?, startPaused? }` (http/https only; no folder, no headers) | `DownloadTask` (`origin: "extension"`) |
+| `listDownloads`               | —                                                                                                | up to 50 `DownloadTask`, newest first  |
+| `pause` / `resume` / `cancel` | `{ downloadId }` (UUID)                                                                          | `DownloadTask`                         |
+| `subscribe`                   | —                                                                                                | `{ subscribed: true }`, then events    |
+
+**Replies:** `{type:"result", id, payload}` or `{type:"error", id|null, error:{code, message}}`.
+Codes: `INVALID_REQUEST`, `APP_NOT_RUNNING`, `UNAUTHORIZED`, `VERSION_MISMATCH`, `TOO_LARGE`, plus the
+app's `IpcErrorCode`s.
+
+**Events:** `{type:"event", event, payload}`, where `event` is `task` (`DownloadTask`), `progress`
+(`{updates, stats}`), `removed` (`{id}`), `engine` (`EngineHealth`), or `connection` (`{connected}`, sent
+by the host when the app appears or goes away).
+
+### Extension-internal messages
+
+Validated with Zod in `apps/extension/src/background/messages.ts`:
+
+- Popup → service worker: `popup.scan`, `popup.download`, `popup.control`, `popup.detectionChanged`, `popup.reconnect`. These are accepted only when `sender.url` is our popup.
+- Content script → service worker: `content.pageMedia` hints only.

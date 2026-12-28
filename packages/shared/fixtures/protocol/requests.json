@@ -1,0 +1,105 @@
+{
+  "valid": [
+    { "id": "1", "type": "ping" },
+    { "id": "req-2", "type": "listDownloads" },
+    { "id": "req_3", "type": "subscribe" },
+    { "id": "a", "type": "addDownload", "payload": { "url": "https://example.com/video.mp4" } },
+    {
+      "id": "b",
+      "type": "addDownload",
+      "payload": {
+        "url": "http://example.com/a.zip",
+        "filename": "a.zip",
+        "referrer": "https://example.com/page",
+        "pageUrl": "https://example.com/page",
+        "startPaused": true
+      }
+    },
+    {
+      "id": "c",
+      "type": "pause",
+      "payload": { "downloadId": "00000000-0000-4000-8000-000000000001" }
+    },
+    {
+      "id": "d",
+      "type": "resume",
+      "payload": { "downloadId": "00000000-0000-4000-8000-000000000001" }
+    },
+    {
+      "id": "e",
+      "type": "cancel",
+      "payload": { "downloadId": "00000000-0000-4000-8000-000000000001" }
+    }
+  ],
+  "invalid": [
+    { "name": "not an object", "message": "ping" },
+    { "name": "missing id", "message": { "type": "ping" } },
+    { "name": "empty id", "message": { "id": "", "type": "ping" } },
+    { "name": "id with bad characters", "message": { "id": "a b", "type": "ping" } },
+    {
+      "name": "id too long",
+      "message": {
+        "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "type": "ping"
+      }
+    },
+    { "name": "unknown type", "message": { "id": "1", "type": "deleteEverything" } },
+    { "name": "unknown top-level field", "message": { "id": "1", "type": "ping", "extra": true } },
+    { "name": "payload on ping", "message": { "id": "1", "type": "ping", "payload": { "x": 1 } } },
+    { "name": "add without payload", "message": { "id": "1", "type": "addDownload" } },
+    { "name": "add without url", "message": { "id": "1", "type": "addDownload", "payload": {} } },
+    {
+      "name": "add with file url",
+      "message": { "id": "1", "type": "addDownload", "payload": { "url": "file:///etc/passwd" } }
+    },
+    {
+      "name": "add with javascript url",
+      "message": { "id": "1", "type": "addDownload", "payload": { "url": "javascript:alert(1)" } }
+    },
+    {
+      "name": "add with unknown field",
+      "message": {
+        "id": "1",
+        "type": "addDownload",
+        "payload": { "url": "https://x/y", "destinationDir": "/etc" }
+      }
+    },
+    {
+      "name": "add with headers field",
+      "message": {
+        "id": "1",
+        "type": "addDownload",
+        "payload": { "url": "https://x/y", "headers": [{ "name": "Cookie", "value": "x" }] }
+      }
+    },
+    {
+      "name": "add with non-http referrer",
+      "message": {
+        "id": "1",
+        "type": "addDownload",
+        "payload": { "url": "https://x/y", "referrer": "chrome://settings" }
+      }
+    },
+    {
+      "name": "filename with a path",
+      "message": {
+        "id": "1",
+        "type": "addDownload",
+        "payload": { "url": "https://x/y", "filename": "../../evil" }
+      }
+    },
+    {
+      "name": "pause with bad id",
+      "message": { "id": "1", "type": "pause", "payload": { "downloadId": "not-a-uuid" } }
+    },
+    { "name": "pause without payload", "message": { "id": "1", "type": "pause" } },
+    {
+      "name": "startPaused not boolean",
+      "message": {
+        "id": "1",
+        "type": "addDownload",
+        "payload": { "url": "https://x/y", "startPaused": "yes" }
+      }
+    }
+  ]
+}

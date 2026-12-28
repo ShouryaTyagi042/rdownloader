@@ -23,7 +23,9 @@
     "gen:types:check": "pnpm gen:types && git diff --exit-code -- packages/shared/src/generated",
     "db:prepare": "bash scripts/sqlx-prepare.sh",
     "check": "pnpm format:check && pnpm typecheck && pnpm lint && pnpm test && pnpm test:e2e && pnpm gen:types:check",
-    "test:e2e": "pnpm --filter @rdownloader/desktop test:e2e"
+    "test:e2e": "pnpm --filter @rdownloader/desktop test:e2e && pnpm --filter @rdownloader/extension test:e2e",
+    "build:extension": "pnpm --filter @rdownloader/extension build",
+    "register-host": "bash scripts/register-native-host.sh"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

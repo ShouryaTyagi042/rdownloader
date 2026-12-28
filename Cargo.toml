@@ -11,6 +11,8 @@ publish = false
 [workspace.dependencies]
 rdownloader-core = { path = "crates/rdownloader-core" }
 rdownloader-engine-aria2 = { path = "crates/rdownloader-engine-aria2" }
+rdownloader-protocol = { path = "crates/rdownloader-protocol" }
+rdownloader-bridge = { path = "crates/rdownloader-bridge" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

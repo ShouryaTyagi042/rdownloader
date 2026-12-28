@@ -12,6 +12,7 @@ export default tseslint.config(
       "target/**",
       "apps/desktop/src-tauri/**",
       "packages/shared/src/generated/**",
+      "apps/*/test-results/**",
     ],
   },
   js.configs.recommended,
@@ -31,7 +32,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["apps/desktop/src/**/*.{ts,tsx}"],
+    files: ["apps/desktop/src/**/*.{ts,tsx}", "apps/extension/src/**/*.{ts,tsx}"],
     languageOptions: { globals: globals.browser },
     plugins: { "react-hooks": reactHooks, "react-refresh": reactRefresh },
     rules: {

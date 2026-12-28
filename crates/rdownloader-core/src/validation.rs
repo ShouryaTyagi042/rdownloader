@@ -57,6 +57,7 @@ pub struct ValidatedRequest {
     pub connections: Option<u32>,
     pub speed_limit_bps: Option<u64>,
     pub origin: DownloadOrigin,
+    pub page_url: Option<String>,
 }
 
 pub fn validate_request(
@@ -101,6 +102,12 @@ pub fn validate_request(
         connections: request.connections,
         speed_limit_bps: request.speed_limit_bps.filter(|&bps| bps > 0),
         origin: request.origin.unwrap_or_default(),
+        page_url: request
+            .page_url
+            .as_deref()
+            .map(validate_url)
+            .transpose()?
+            .map(|u| u.to_string()),
     })
 }
 

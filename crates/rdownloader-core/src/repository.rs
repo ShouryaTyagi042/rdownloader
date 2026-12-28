@@ -99,6 +99,7 @@ pub struct NewDownload {
     pub safe_headers: Vec<HttpHeader>,
     pub had_sensitive_headers: bool,
     pub origin: DownloadOrigin,
+    pub page_url: Option<String>,
     pub engine: EngineKind,
     pub engine_ref: EngineRef,
     /// `Queued`, or `Paused` when the request asked to start paused.
@@ -276,13 +277,14 @@ impl DownloadRepository {
         .execute(&mut *tx)
         .await?;
         sqlx::query!(
-            r"INSERT INTO download_sources (download_id, url, safe_headers, had_sensitive_headers, origin)
-              VALUES (?1, ?2, ?3, ?4, ?5)",
+            r"INSERT INTO download_sources (download_id, url, safe_headers, had_sensitive_headers, origin, page_url)
+              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             id,
             new.url,
             headers,
             had_sensitive,
-            origin
+            origin,
+            new.page_url
         )
         .execute(&mut *tx)
         .await?;
@@ -579,6 +581,7 @@ mod tests {
             }],
             had_sensitive_headers: true,
             origin: DownloadOrigin::Manual,
+            page_url: None,
             engine: EngineKind::Aria2,
             engine_ref: EngineRef(format!("{:016x}", rand_u64())),
             initial_status: status,

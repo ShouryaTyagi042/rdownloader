@@ -24,4 +24,8 @@ speedLimitBps?: number, origin?: DownloadOrigin,
 /**
  * Where the download joins the queue. Defaults to the back.
  */
-queuePosition?: QueuePosition, };
+queuePosition?: QueuePosition, 
+/**
+ * Page the link was found on (recorded with the download, never sent).
+ */
+pageUrl?: string, };

@@ -21,3 +21,16 @@ export type { TaskStatus } from "./generated/TaskStatus";
 export { TASK_STATUSES, isTaskStatus } from "./domain/task-status";
 export { isIpcError } from "./domain/ipc-error";
 export { EVENTS } from "./domain/events";
+
+export {
+  addDownloadPayloadSchema,
+  bridgeTaskSchema,
+  hostEventSchemas,
+  hostMessageSchema,
+  requestSchema,
+  type AddDownloadPayload,
+  type BridgeTask,
+  type HostMessage,
+  type NativeRequest,
+  type NativeRequestType,
+} from "./protocol/messages";

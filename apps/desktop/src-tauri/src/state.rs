@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+#[cfg(unix)]
+use rdownloader_bridge::{Bridge, BridgeConfig};
 use rdownloader_core::engine_settings::{ENGINE_SETTINGS_KEY, EngineSettings};
 use rdownloader_core::{CoreError, Database, DownloadManager, SettingsRepository};
 use rdownloader_engine_aria2::{Aria2Config, Aria2Engine};
@@ -13,6 +15,10 @@ const DATABASE_FILE: &str = "rdownloader.db";
 pub struct AppState {
     pub db: Database,
     pub manager: DownloadManager,
+    /// Socket server for the browser extension's native messaging host.
+    /// `None` if it couldn't start (the app still works without it).
+    #[cfg(unix)]
+    pub bridge: tokio::sync::Mutex<Option<Bridge>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -68,12 +74,37 @@ impl AppState {
         );
         let manager = DownloadManager::new(db.clone(), Arc::new(engine), os_download_dir);
         manager.start(engine_rx);
-        Ok(Self { db, manager })
+
+        #[cfg(unix)]
+        let bridge = match Bridge::start(
+            BridgeConfig {
+                dir: rdownloader_protocol::paths::bridge_dir(),
+                app_version: app.package_info().version.to_string(),
+            },
+            manager.clone(),
+        ) {
+            Ok(bridge) => Some(bridge),
+            Err(e) => {
+                tracing::error!(error = %e, "browser bridge unavailable; the extension can't connect");
+                None
+            }
+        };
+
+        Ok(Self {
+            db,
+            manager,
+            #[cfg(unix)]
+            bridge: tokio::sync::Mutex::new(bridge),
+        })
     }
 
     /// Stops the manager and engine (saving resumable state), then closes
     /// the database.
     pub async fn shutdown(&self) {
+        #[cfg(unix)]
+        if let Some(bridge) = self.bridge.lock().await.take() {
+            bridge.shutdown().await;
+        }
         self.manager.shutdown().await;
         self.db.close().await;
     }

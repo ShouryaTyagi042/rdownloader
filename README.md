@@ -4,9 +4,8 @@ A local-first, media-first download manager for macOS (Windows later): a Tauri 2
 Rust core, aria2 for general downloads, yt-dlp + FFmpeg for media, and a Chrome extension that talks
 to the app over Native Messaging. No cloud backend.
 
-> **Status:** Phase 2 complete: a full desktop UI over the aria2 engine. Search, filters, queue
-> order, pause/resume all, open and reveal in Finder, and an add dialog with folder picker and
-> headers. See
+> **Status:** Phase 3 complete: a Chrome extension detects media and sends downloads to the app
+> through a native messaging host, with live progress and notifications. See
 > [`docs/implementation-status.md`](docs/implementation-status.md).
 
 ## Prerequisites
@@ -44,12 +43,31 @@ pnpm db:prepare         # regenerate SQLx offline query data after changing SQL
 
 Logs go to stderr. Set `RDOWNLOADER_LOG=debug` (any `tracing` filter) for more detail.
 
+## Chrome extension (development)
+
+```bash
+pnpm build:extension     # builds apps/extension/dist
+pnpm register-host       # builds the native host and registers it for Chrome/Chromium/Brave
+```
+
+Then open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and pick
+`apps/extension/dist`. Its ID is fixed to `aefohmbgmknbpeoekckkolagmokgddcc` by the manifest key.
+Keep RDownloader running. The popup shows whether the app and the host are reachable. Remove the host
+registration with `scripts/register-native-host.sh --uninstall`.
+
+The extension end-to-end tests need Playwright's Chromium:
+`pnpm --filter @rdownloader/extension exec playwright install chromium`.
+
 ## Layout
 
 ```text
 apps/desktop/            React + Vite UI (src/) and the Tauri crate (src-tauri/)
 crates/rdownloader-core/ domain logic: lifecycle, SQLite, download manager, engine trait — no Tauri
 crates/rdownloader-engine-aria2/ aria2 adapter: process supervision, JSON-RPC over WebSocket
+crates/rdownloader-protocol/ native messaging protocol: validation, framing, bridge paths
+crates/rdownloader-bridge/ app-side socket server for the extension (+ headless example)
+crates/rdownloader-host/ native messaging host binary started by Chrome
+apps/extension/          Chrome MV3 extension (service worker, popup, content script)
 packages/shared/         TS contracts shared by UI and extension (generated + hand-written)
 docs/                    architecture, schema, contracts, roadmap, status, ADRs
 scripts/                 developer scripts

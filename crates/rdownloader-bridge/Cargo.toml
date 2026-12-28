@@ -1,0 +1,28 @@
+[package]
+name = "rdownloader-bridge"
+description = "Local socket server that lets the native messaging host talk to the running RDownloader app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rdownloader-core.workspace = true
+rdownloader-protocol.workspace = true
+getrandom.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.32", default-features = false, features = ["user"] }
+
+[dev-dependencies]
+rdownloader-engine-aria2.workspace = true
+tempfile.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

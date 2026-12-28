@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO download_sources (download_id, url, safe_headers, had_sensitive_headers, origin, page_url)\n              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "0dcc4b5503daa9f58b7cc8e31d6f2085723490ee3927b9014fb809681d58b857"
+}

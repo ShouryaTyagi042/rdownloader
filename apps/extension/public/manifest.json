@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "RDownloader",
+  "description": "Send downloads and detected media to the RDownloader desktop app.",
+  "version": "0.1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv9oiyoOJRIp5FTyFgO8+4f4PWb68lYsZgRrEdzCjX2cXxJBHq/f5rlwECy/y1jEZdCiE/8HhhZPRqvAcyzxeU1Un1O96jESK92njkMtox4aib98T6LGvRsaxkZzNIhYf0yvl25g9ajgPhb3wfdCsQFZc5JzJsGZi9EffX0bASjTP1MVJIlPb2tizDp/eA7zuol8SuQKsyo05F+lP/t/EHjrsaavaYvfFrvnGp2DWXq9Sm2cRcGmqbVzbX2ylDIf+/095jR2mq8CIlCOXfKXjDJ7C0jHKMrN5hebZxEs3BQjmflyXPccR5SyWPf05h67q+D+dTrlj9VSwRfhpcQzfuwIDAQAB",
+  "minimum_chrome_version": "120",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": { "default_popup": "popup.html", "default_title": "RDownloader" },
+  "background": { "service_worker": "background.js", "type": "module" },
+  "permissions": [
+    "nativeMessaging",
+    "contextMenus",
+    "storage",
+    "notifications",
+    "activeTab",
+    "scripting",
+    "webRequest"
+  ],
+  "optional_host_permissions": ["<all_urls>"],
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'self'" }
+}

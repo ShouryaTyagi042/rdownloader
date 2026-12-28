@@ -1,8 +1,45 @@
 # Implementation status
 
-**Current phase:** Phase 2 complete. Phase 3 (Chrome extension + Native Messaging) is next.
+**Current phase:** Phase 3 complete. Phase 4 (media extraction with yt-dlp) is next.
 **Last successful verification:** 2026-12-28 on macOS (Apple Silicon), Rust 1.101.0, Node 22.16.0,
 pnpm 10.34.10, aria2 1.37.0, Playwright 1.66 (WebKit).
+
+## Phase 3: Chrome extension and Native Messaging ✅
+
+### Completed
+
+| Requirement                                                                             | Where                                                                                      | Verified by                                                  |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| Detect direct downloadable resources (mp4, webm, mp3, m4a, wav, flac, zip, pdf, images) | `apps/extension/src/lib/detect.ts`, on-demand content script                               | Vitest; Playwright (page scan)                               |
+| Detect media network requests                                                           | `webRequest.onHeadersReceived` (optional `<all_urls>`); streams flagged "needs extraction" | Vitest (`fromResponse`)                                      |
+| Right-click "Download with RDownloader"                                                 | `contextMenus` in the service worker                                                       | manual (Playwright can't open native menus)                  |
+| Badge with detected media count                                                         | `chrome.action.setBadgeText` per tab                                                       | Playwright (badge "2")                                       |
+| Popup: detected media, select, download selected                                        | `popup/Popup.tsx`                                                                          | Vitest; Playwright                                           |
+| Active downloads with live progress                                                     | task and progress events → popup                                                           | Vitest; Playwright (Completed)                               |
+| Completion notifications                                                                | `chrome.notifications` for extension-started downloads                                     | code path; manual                                            |
+| Native host validates schemas, closed command set, size limits                          | `rdownloader-protocol`, `rdownloader-host`                                                 | shared fixtures (Rust + Zod), host tests                     |
+| No unauthenticated public endpoint                                                      | peer user ID + 256-bit token, 0700/0600 files (ADR 0008)                                   | bridge tests; manual check on the real app                   |
+| Disconnected app handling and reconnect                                                 | `APP_NOT_RUNNING`; host retries every 2 s and sends `connection` events                    | host tests; Playwright offline → connected → offline         |
+| Content scripts → service worker only; pages can't issue commands                       | sender checks by URL, no `externally_connectable`                                          | Vitest; Playwright ("web pages can't talk to the extension") |
+
+### Verification (2026-12-28)
+
+| Check                                                                      | Result                                                                                                                                                                             |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Format, typecheck, lint (ESLint 0 warnings, clippy pedantic `-D warnings`) | ✅                                                                                                                                                                                 |
+| Rust tests                                                                 | ✅ 168: core 95, protocol 12, bridge 10, host 7 (incl. the full chain to real aria2), IPC 7, aria2 unit 21, real-aria2 11, manager end-to-end 4                                    |
+| TS tests                                                                   | ✅ 185 (desktop 94, extension 47, shared 44)                                                                                                                                       |
+| Playwright                                                                 | ✅ desktop 6 (WebKit); extension 5 (real extension in Chromium + real host + headless backend + real aria2)                                                                        |
+| Real app                                                                   | ✅ bridge folder `drwx------`, socket and token `rw-------`; the real host binary got `ping` (app 0.1.0, aria2 running) and `listDownloads`; quitting removes the socket and token |
+
+### Phase 3 known limitations
+
+1. **The context menu and notifications aren't covered by automated tests.** Playwright can't open native menus or observe OS notifications. Both use the same `sendDownload` path the tests cover.
+2. **Network detection needs the optional "all sites" permission.** Without it, detection is page scanning on the tab where the popup opens, plus the context menu.
+3. **macOS and Linux only for the bridge and host.** Windows needs a named pipe and registry registration (Phase 8).
+4. **Development registration.** The host is registered from `target/debug` by a script. Bundling it in the `.app` and registering at install time is Phase 8.
+5. **Streams (HLS/DASH) are detected but can't be sent yet.** Phase 4 adds yt-dlp extraction.
+6. **Sign-in cookies are never forwarded**, by design. Pages that need cookies won't download through the extension until a deliberate, opt-in design exists.
 
 ## Phase 2: Desktop application UI ✅
 

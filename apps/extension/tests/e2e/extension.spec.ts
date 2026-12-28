@@ -1,0 +1,135 @@
+import { readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+import type { Page } from "@playwright/test";
+
+import { EXTENSION_ID, expect, startApp, startSite, stopApp, test } from "./fixtures";
+
+/** Sends a message to the service worker *as the popup* (from the popup page). */
+async function asPopup(
+  popup: Page,
+  message: unknown,
+): Promise<{ ok: boolean; result?: unknown; error?: string }> {
+  return popup.evaluate((m) => chrome.runtime.sendMessage(m), message);
+}
+
+async function openPopup(page: Page): Promise<void> {
+  await page.goto(`chrome-extension://${EXTENSION_ID}/popup.html`);
+}
+
+test("the manifest key gives the extension its fixed id", ({ worker }) => {
+  expect(worker.url()).toBe(`chrome-extension://${EXTENSION_ID}/background.js`);
+});
+
+test("detects page media, downloads through the app, and tracks progress", async ({
+  context,
+  work,
+  bridgeDir,
+}) => {
+  const site = await startSite(join(work, "site"));
+  const app = await startApp(join(work, "data"), bridgeDir);
+  try {
+    const content = await context.newPage();
+    await content.goto(`${site.origin}/page.html`);
+    const popup = await context.newPage();
+    await openPopup(popup);
+    const tabId = await popup.evaluate(async (url) => {
+      const [tab] = await chrome.tabs.query({ url });
+      return tab?.id;
+    }, `${site.origin}/page.html`);
+    if (tabId === undefined) throw new Error("content tab not found");
+
+    // Scan the page (the popup does this when it opens on a tab).
+    expect((await asPopup(popup, { type: "popup.scan", tabId })).ok).toBe(true);
+    await expect
+      .poll(() => popup.evaluate((id) => chrome.action.getBadgeText({ tabId: id }), tabId))
+      .toBe("2");
+
+    // The popup UI shows the live connection to the app.
+    await expect(popup.getByText("Connected to RDownloader")).toBeVisible();
+
+    const sent = await asPopup(popup, {
+      type: "popup.download",
+      tabId,
+      items: [{ url: `${site.origin}/files/clip.mp4`, filename: "clip.mp4" }],
+    });
+    expect(sent.ok).toBe(true);
+    expect((sent.result as { ok: boolean }[])[0]?.ok).toBe(true);
+
+    // The download completes in the app and the popup lists it.
+    const file = join(work, "data", "downloads", "clip.mp4");
+    await expect
+      .poll(
+        () => {
+          try {
+            return statSync(file).size;
+          } catch {
+            return 0;
+          }
+        },
+        { timeout: 30_000 },
+      )
+      .toBe(1024 * 1024);
+    await expect(popup.getByText("clip.mp4")).toBeVisible();
+    await expect(popup.getByText(/^Completed/)).toBeVisible({ timeout: 15_000 });
+    expect(readdirSync(join(work, "data", "downloads"))).not.toContain("clip.mp4.aria2");
+  } finally {
+    await stopApp(app);
+    site.server.close();
+  }
+});
+
+test("shows the app as offline and reconnects when it starts", async ({
+  context,
+  work,
+  bridgeDir,
+}) => {
+  const popup = await context.newPage();
+  await openPopup(popup);
+  await expect(popup.getByText("RDownloader isn't running")).toBeVisible({ timeout: 15_000 });
+
+  const app = await startApp(join(work, "data"), bridgeDir);
+  try {
+    // The native host retries in the background; no user action needed.
+    await expect(popup.getByText("Connected to RDownloader")).toBeVisible({ timeout: 15_000 });
+  } finally {
+    await stopApp(app);
+  }
+  await expect(popup.getByText("RDownloader isn't running")).toBeVisible({ timeout: 15_000 });
+});
+
+test("web pages can't talk to the extension", async ({ context, work }) => {
+  const site = await startSite(join(work, "site"));
+  try {
+    const page = await context.newPage();
+    await page.goto(`${site.origin}/page.html`);
+    const reachable = await page.evaluate((id) => {
+      const runtime = (globalThis as { chrome?: { runtime?: { sendMessage?: unknown } } }).chrome
+        ?.runtime;
+      if (typeof runtime?.sendMessage !== "function") return false;
+      try {
+        (runtime.sendMessage as (id: string, m: unknown) => void)(id, {
+          type: "popup.download",
+          tabId: 1,
+          items: [{ url: "https://e.com/a" }],
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    }, EXTENSION_ID);
+    expect(reachable).toBe(false);
+  } finally {
+    site.server.close();
+  }
+});
+
+test.describe("without the native host registered", () => {
+  test.use({ registerHost: false });
+
+  test("explains how to install it", async ({ context }) => {
+    const popup = await context.newPage();
+    await openPopup(popup);
+    await expect(popup.getByText(/register-native-host\.sh/)).toBeVisible({ timeout: 15_000 });
+  });
+});

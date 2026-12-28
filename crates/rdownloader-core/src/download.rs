@@ -206,6 +206,10 @@ pub struct AddDownloadRequest {
     #[serde(default)]
     #[ts(optional)]
     pub queue_position: Option<QueuePosition>,
+    /// Page the link was found on (recorded with the download, never sent).
+    #[serde(default)]
+    #[ts(optional)]
+    pub page_url: Option<String>,
 }
 
 /// A place in the download queue.

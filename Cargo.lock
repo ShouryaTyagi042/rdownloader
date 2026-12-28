@@ -2783,6 +2783,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
 
 [[package]]
+name = "rdownloader-bridge"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "nix",
+ "rdownloader-core",
+ "rdownloader-engine-aria2",
+ "rdownloader-protocol",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.27",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "rdownloader-core"
 version = "0.1.0"
 dependencies = [
@@ -2804,8 +2822,10 @@ dependencies = [
 name = "rdownloader-desktop"
 version = "0.1.0"
 dependencies = [
+ "rdownloader-bridge",
  "rdownloader-core",
  "rdownloader-engine-aria2",
+ "rdownloader-protocol",
  "serde",
  "serde_json",
  "tauri",
@@ -2837,6 +2857,31 @@ dependencies = [
  "tokio-tungstenite",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "rdownloader-host"
+version = "0.1.0"
+dependencies = [
+ "rdownloader-bridge",
+ "rdownloader-core",
+ "rdownloader-engine-aria2",
+ "rdownloader-protocol",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "rdownloader-protocol"
+version = "0.1.0"
+dependencies = [
+ "nix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.27",
+ "tokio",
 ]
 
 [[package]]

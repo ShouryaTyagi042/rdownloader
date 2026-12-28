@@ -199,7 +199,11 @@ mod tests {
         });
 
         let app = mock_builder()
-            .manage(AppState { db, manager })
+            .manage(AppState {
+                db,
+                manager,
+                bridge: tokio::sync::Mutex::new(None),
+            })
             .invoke_handler(tauri::generate_handler![
                 app_info,
                 list_downloads,
