@@ -7,7 +7,9 @@
 import { subfolderName } from "@rdownloader/shared";
 import { z } from "zod";
 
+import { HEIGHT_LIMIT } from "@/lib/identity";
 import { settingsSchema } from "@/lib/settings";
+import { MAX_TITLE_CHARS } from "@/lib/title";
 
 const url = z.string().max(8192);
 
@@ -16,7 +18,18 @@ const mediaKind = z.enum(["video", "audio", "image", "archive", "document", "str
 export const contentMessageSchema = z.strictObject({
   type: z.literal("content.pageMedia"),
   pageUrl: url,
-  items: z.array(z.strictObject({ url, kind: mediaKind.optional() })).max(500),
+  items: z
+    .array(
+      z.strictObject({
+        url,
+        kind: mediaKind.optional(),
+        height: z.number().int().min(HEIGHT_LIMIT.min).max(HEIGHT_LIMIT.max).optional(),
+        /** Shared by items the page offers as qualities of one video. */
+        group: url.optional(),
+        title: z.string().max(MAX_TITLE_CHARS).optional(),
+      }),
+    )
+    .max(500),
 });
 export type ContentMessage = z.infer<typeof contentMessageSchema>;
 

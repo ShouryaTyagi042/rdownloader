@@ -1,14 +1,14 @@
 import type { BridgeTask } from "@rdownloader/shared";
 
 import type { ConnectionStatus } from "@/background/native-bridge";
-import type { DetectedMedia } from "@/lib/detect";
+import type { MediaGroup } from "@/lib/groups";
 import type { Settings } from "@/lib/settings";
 
 /** Media found in one open tab. */
 export interface TabGroup {
   tabId: number;
   title: string;
-  media: DetectedMedia[];
+  media: MediaGroup[];
 }
 
 /** Snapshot the service worker pushes to an open popup. */
@@ -18,8 +18,8 @@ export interface PopupState {
   detection: boolean;
   settings: Settings;
   /** Media in the watched tab, after the settings filter. */
-  media: DetectedMedia[];
-  /** Media across all open tabs, after the filter, each URL once. */
+  media: MediaGroup[];
+  /** Media across all open tabs, after the filter, each video once. */
   allTabs: TabGroup[];
   downloads: BridgeTask[];
   lastError: string | null;

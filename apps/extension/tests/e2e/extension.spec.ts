@@ -70,7 +70,9 @@ test("detects page media, downloads through the app, and tracks progress", async
         { timeout: 30_000 },
       )
       .toBe(1024 * 1024);
-    await expect(popup.getByText("clip.mp4")).toBeVisible();
+    await expect(
+      popup.getByRole("region", { name: "Downloads" }).getByText("clip.mp4"),
+    ).toBeVisible();
     await expect(popup.getByText(/^Completed/)).toBeVisible({ timeout: 15_000 });
     expect(readdirSync(join(work, "data", "downloads"))).not.toContain("clip.mp4.aria2");
   } finally {
@@ -183,7 +185,7 @@ test("finds big videos across all tabs and downloads them into a subfolder", asy
     // PDF and the 100 KB teaser are hidden once their sizes are looked up.
     const saved = await asPopup(popup, {
       type: "popup.settings",
-      settings: { videoOnly: true, minVideoMB: 1 },
+      settings: { videoOnly: true, minVideoMB: 1, quality: 360 },
     });
     expect(saved.ok).toBe(true);
 
@@ -210,6 +212,48 @@ test("finds big videos across all tabs and downloads them into a subfolder", asy
     };
     await expect.poll(() => size("clip.mp4"), { timeout: 30_000 }).toBe(1024 * 1024);
     await expect.poll(() => size("lecture.mp4"), { timeout: 30_000 }).toBe(2 * 1024 * 1024);
+  } finally {
+    await stopApp(app);
+    site.server.close();
+  }
+});
+
+test("lists a video once and downloads it in the chosen quality", async ({
+  context,
+  work,
+  bridgeDir,
+}) => {
+  const site = await startSite(join(work, "site"));
+  const app = await startApp(join(work, "data"), bridgeDir);
+  try {
+    await (await context.newPage()).goto(`${site.origin}/qualities.html`);
+    const popup = await context.newPage();
+    await openPopup(popup);
+
+    // The popup opens on "All tabs" and scans them by itself.
+    // Three <source> qualities plus repeated links are one video; the three
+    // opaque links labelled 480p/720p/1080p are another.
+    await expect(popup.getByRole("button", { name: "Download all (2)" })).toBeVisible({
+      timeout: 15_000,
+    });
+    const player = popup.getByLabel("Quality for Holiday - the movie.mp4");
+    await expect(player.locator("option")).toHaveText(["1080p", "720p", "360p"]);
+    await expect(player.locator("option:checked")).toHaveText("360p");
+    // No 360p here, so the lowest quality is used.
+    const links = popup.getByLabel("Quality for x1.mp4");
+    await expect(links.locator("option:checked")).toHaveText("480p");
+    await links.selectOption("720p");
+
+    await popup.getByRole("button", { name: "Download all (2)" }).click();
+    const downloads = join(work, "data", "downloads");
+    const finished = () => {
+      try {
+        return readdirSync(downloads).sort();
+      } catch {
+        return [];
+      }
+    };
+    await expect.poll(finished, { timeout: 30_000 }).toEqual(["Holiday - the movie.mp4", "x2.mp4"]);
   } finally {
     await stopApp(app);
     site.server.close();

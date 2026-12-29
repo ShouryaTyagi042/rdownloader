@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { fromPage, type DetectedMedia } from "@/lib/detect";
+import { groupMedia, type MediaGroup } from "@/lib/groups";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
 
 import { Popup, type PopupActions } from "./Popup";
@@ -23,10 +24,8 @@ function actions(): PopupActions {
   };
 }
 
-function media(url: string): DetectedMedia {
-  const m = fromPage(url);
-  if (!m) throw new Error(`not media: ${url}`);
-  return m;
+function media(...urls: string[]): MediaGroup[] {
+  return groupMedia(urls.map((url) => fromPage(url)).filter((m): m is DetectedMedia => m !== null));
 }
 
 function state(overrides: Partial<PopupState> = {}): PopupState {
@@ -53,7 +52,16 @@ const task = (overrides: Partial<BridgeTask> = {}): BridgeTask => ({
   ...overrides,
 });
 
+async function openPage(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("tab", { name: "This page" }));
+}
+
 describe("Popup", () => {
+  it("opens on all tabs", () => {
+    render(<Popup state={state()} actions={actions()} />);
+    expect(screen.getByRole("tab", { name: /All tabs/ })).toHaveAttribute("aria-selected", "true");
+  });
+
   it("shows a loading state before the first snapshot", () => {
     render(<Popup state={null} actions={actions()} />);
     expect(screen.getByRole("status")).toHaveTextContent("Loading");
@@ -79,15 +87,12 @@ describe("Popup", () => {
     render(
       <Popup
         state={state({
-          media: [
-            media("https://e.com/a.mp4"),
-            media("https://e.com/b.mp3"),
-            media("https://e.com/live.m3u8"),
-          ],
+          media: media("https://e.com/a.mp4", "https://e.com/b.mp3", "https://e.com/live.m3u8"),
         })}
         actions={a}
       />,
     );
+    await openPage(user);
     expect(screen.getByText("On this page (2)")).toBeInTheDocument();
     expect(screen.getByLabelText("Select live.m3u8")).toBeDisabled();
     expect(screen.getByText(/open in the app to choose a format/)).toBeInTheDocument();
@@ -101,10 +106,11 @@ describe("Popup", () => {
     const user = userEvent.setup();
     render(
       <Popup
-        state={state({ media: [media("https://e.com/a.mp4"), media("https://e.com/b.zip")] })}
+        state={state({ media: media("https://e.com/a.mp4", "https://e.com/b.zip") })}
         actions={actions()}
       />,
     );
+    await openPage(user);
     await user.click(screen.getByRole("button", { name: "Select all" }));
     expect(screen.getByRole("button", { name: "Download selected (2)" })).toBeEnabled();
   });
@@ -113,6 +119,7 @@ describe("Popup", () => {
     const user = userEvent.setup();
     const a = actions();
     render(<Popup state={state({ detection: false })} actions={a} />);
+    await openPage(user);
     await user.click(screen.getByRole("button", { name: "Turn on" }));
     expect(a.enableDetection).toHaveBeenCalled();
   });
@@ -132,6 +139,7 @@ describe("Popup", () => {
     const a = actions();
     vi.mocked(a.scan).mockRejectedValue(new Error("Cannot access a chrome:// URL"));
     render(<Popup state={state()} actions={a} />);
+    await openPage(user);
     await user.click(screen.getByRole("button", { name: /Scan page/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent("chrome:// URL");
   });
@@ -139,7 +147,8 @@ describe("Popup", () => {
   it("sends the page or a stream to Media Capture", async () => {
     const user = userEvent.setup();
     const a = actions();
-    render(<Popup state={state({ media: [media("https://e.com/live.m3u8")] })} actions={a} />);
+    render(<Popup state={state({ media: media("https://e.com/live.m3u8") })} actions={a} />);
+    await openPage(user);
     await user.click(screen.getByRole("button", { name: "Open in app" }));
     expect(a.capture).toHaveBeenCalledWith("https://e.com/live.m3u8");
     await user.click(screen.getByRole("button", { name: /Send this page to RDownloader/ }));
@@ -152,12 +161,54 @@ describe("Popup", () => {
     render(<Popup state={state()} actions={a} />);
     await user.click(screen.getByRole("button", { name: "Settings" }));
     await user.click(screen.getByLabelText("Only detect videos larger than"));
-    expect(a.saveSettings).toHaveBeenCalledWith({ videoOnly: true, minVideoMB: 50 });
+    expect(a.saveSettings).toHaveBeenCalledWith({ ...DEFAULT_SETTINGS, videoOnly: true });
 
     const size = screen.getByLabelText("Minimum video size in MB");
     await user.clear(size);
     await user.type(size, "200{Enter}");
-    expect(a.saveSettings).toHaveBeenLastCalledWith({ videoOnly: false, minVideoMB: 200 });
+    expect(a.saveSettings).toHaveBeenLastCalledWith({ ...DEFAULT_SETTINGS, minVideoMB: 200 });
+  });
+
+  const qualities = media(
+    "https://e.com/clip_1080p.mp4",
+    "https://e.com/clip_360p.mp4",
+    "https://e.com/clip_720p.mp4",
+  );
+
+  it("downloads 360p by default when a video has several qualities", async () => {
+    const user = userEvent.setup();
+    const a = actions();
+    render(<Popup state={state({ media: qualities })} actions={a} />);
+    await openPage(user);
+    expect(screen.getByText("On this page (1)")).toBeInTheDocument();
+    expect(screen.getByLabelText("Preferred video quality")).toHaveDisplayValue("360p");
+    await user.click(screen.getByLabelText("Select clip_360p.mp4"));
+    await user.click(screen.getByRole("button", { name: "Download selected (1)" }));
+    expect(a.download).toHaveBeenCalledWith([
+      { url: "https://e.com/clip_360p.mp4", filename: "clip_360p.mp4" },
+    ]);
+  });
+
+  it("downloads the quality picked for one video", async () => {
+    const user = userEvent.setup();
+    const a = actions();
+    render(<Popup state={state({ media: qualities })} actions={a} />);
+    await openPage(user);
+    await user.click(screen.getByLabelText("Select clip_360p.mp4"));
+    await user.selectOptions(screen.getByLabelText("Quality for clip_360p.mp4"), "720p");
+    // Still selected after switching quality.
+    await user.click(screen.getByRole("button", { name: "Download selected (1)" }));
+    expect(a.download).toHaveBeenCalledWith([
+      { url: "https://e.com/clip_720p.mp4", filename: "clip_720p.mp4" },
+    ]);
+  });
+
+  it("saves the preferred quality", async () => {
+    const user = userEvent.setup();
+    const a = actions();
+    render(<Popup state={state()} actions={a} />);
+    await user.selectOptions(screen.getByLabelText("Preferred video quality"), "Best");
+    expect(a.saveSettings).toHaveBeenCalledWith({ ...DEFAULT_SETTINGS, quality: "best" });
   });
 
   it("rejects a minimum size that isn't a whole number", async () => {
@@ -173,11 +224,11 @@ describe("Popup", () => {
   });
 
   const allTabs = [
-    { tabId: 1, title: "Videos one", media: [media("https://e.com/a.mp4")] },
+    { tabId: 1, title: "Videos one", media: media("https://e.com/a.mp4") },
     {
       tabId: 2,
       title: "Videos two",
-      media: [media("https://f.com/b.mp4"), media("https://f.com/live.m3u8")],
+      media: media("https://f.com/b.mp4", "https://f.com/live.m3u8"),
     },
   ];
 

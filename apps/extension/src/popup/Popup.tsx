@@ -15,7 +15,15 @@ import {
 import { useState } from "react";
 
 import type { DetectedMedia } from "@/lib/detect";
-import { MIN_VIDEO_MB_LIMIT, defaultBatchFolder, type Settings } from "@/lib/settings";
+import { chooseVariant, variantLabels, type MediaGroup } from "@/lib/groups";
+import { mediaKey } from "@/lib/identity";
+import {
+  MIN_VIDEO_MB_LIMIT,
+  QUALITIES,
+  defaultBatchFolder,
+  type Quality,
+  type Settings,
+} from "@/lib/settings";
 
 import { STATUS_TEXT, formatBytes, percent, visibleDownloads, type PopupState } from "./state";
 
@@ -48,11 +56,20 @@ const KIND_LABEL: Record<DetectedMedia["kind"], string> = {
 
 type View = "page" | "tabs";
 
+/** A video (or other file) with the variant that would be downloaded now. */
+interface Entry {
+  id: string;
+  variants: DetectedMedia[];
+  chosen: DetectedMedia;
+}
+
 export function Popup({ state, actions }: { state: PopupState | null; actions: PopupActions }) {
-  const [view, setView] = useState<View>("page");
+  const [view, setView] = useState<View>("tabs");
   const [showSettings, setShowSettings] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Qualities picked for single videos: group id → media key of the variant. */
+  const [picks, setPicks] = useState<ReadonlyMap<string, string>>(new Map());
 
   if (!state) {
     return (
@@ -78,6 +95,23 @@ export function Popup({ state, actions }: { state: PopupState | null; actions: P
       setBusy(false);
     }
   }
+
+  const quality = state.settings.quality;
+  const viewProps: ViewProps = {
+    state,
+    actions,
+    busy,
+    canSend,
+    run,
+    entriesOf: (groups) =>
+      groups.flatMap((g) => {
+        const chosen = chooseVariant(g, quality, picks.get(g.id));
+        return chosen ? [{ ...g, chosen }] : [];
+      }),
+    pick: (id, variant) => {
+      setPicks((p) => new Map(p).set(id, mediaKey(variant.url)));
+    },
+  };
 
   return (
     <Shell>
@@ -154,6 +188,27 @@ export function Popup({ state, actions }: { state: PopupState | null; actions: P
         >
           <Layers className="size-3.5" aria-hidden /> All tabs
         </ViewTab>
+        <label className="ml-auto flex items-center gap-1.5 text-xs text-muted">
+          Quality
+          <select
+            aria-label="Preferred video quality"
+            title="Used for videos offered in several qualities. If it’s missing, the next lower one is used."
+            className="border-line bg-bg text-fg rounded border px-1 py-0.5"
+            value={quality}
+            onChange={(e) => {
+              const next = QUALITIES.find((q) => String(q) === e.target.value);
+              if (next === undefined) return;
+              setPicks(new Map()); // the new preference applies to every video
+              void run(() => actions.saveSettings({ ...state.settings, quality: next }));
+            }}
+          >
+            {QUALITIES.map((q) => (
+              <option key={q} value={q}>
+                {qualityName(q)}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
 
       {state.settings.videoOnly ? (
@@ -162,11 +217,7 @@ export function Popup({ state, actions }: { state: PopupState | null; actions: P
         </p>
       ) : null}
 
-      {view === "page" ? (
-        <PageView state={state} actions={actions} busy={busy} canSend={canSend} run={run} />
-      ) : (
-        <TabsView state={state} actions={actions} busy={busy} canSend={canSend} run={run} />
-      )}
+      {view === "page" ? <PageView {...viewProps} /> : <TabsView {...viewProps} />}
 
       {(error ?? state.lastError) ? (
         <p role="alert" className="bg-danger/10 text-danger mx-4 mb-2 rounded px-2 py-1.5 text-xs">
@@ -188,12 +239,19 @@ interface ViewProps {
   busy: boolean;
   canSend: boolean;
   run: (fn: () => Promise<void>) => Promise<void>;
+  entriesOf: (groups: MediaGroup[]) => Entry[];
+  pick: (id: string, variant: DetectedMedia) => void;
 }
 
-function PageView({ state, actions, busy, canSend, run }: ViewProps) {
+function qualityName(quality: Quality): string {
+  return quality === "best" ? "Best" : `${String(quality)}p`;
+}
+
+function PageView({ state, actions, busy, canSend, run, entriesOf, pick }: ViewProps) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const downloadable = state.media.filter((m) => m.downloadable);
-  const chosen = downloadable.filter((m) => selected.has(m.url));
+  const entries = entriesOf(state.media);
+  const downloadable = entries.filter((e) => e.chosen.downloadable);
+  const chosen = downloadable.filter((e) => selected.has(e.id));
 
   return (
     <>
@@ -226,11 +284,12 @@ function PageView({ state, actions, busy, canSend, run }: ViewProps) {
           </p>
         ) : null}
 
-        {state.media.length === 0 ? (
+        {entries.length === 0 ? (
           <p className="py-2 text-sm text-muted">No media found yet. Try “Scan page”.</p>
         ) : (
           <MediaList
-            items={state.media}
+            items={entries}
+            pick={pick}
             selected={selected}
             setSelected={setSelected}
             busy={busy}
@@ -249,7 +308,7 @@ function PageView({ state, actions, busy, canSend, run }: ViewProps) {
               onClick={() =>
                 void run(async () => {
                   await actions.download(
-                    chosen.map((m) =>
+                    chosen.map(({ chosen: m }) =>
                       m.filename ? { url: m.url, filename: m.filename } : { url: m.url },
                     ),
                   );
@@ -283,7 +342,7 @@ function PageView({ state, actions, busy, canSend, run }: ViewProps) {
   );
 }
 
-function TabsView({ state, actions, busy, canSend, run }: ViewProps) {
+function TabsView({ state, actions, busy, canSend, run, entriesOf, pick }: ViewProps) {
   const [selected, setSelected] = useState<Set<string> | null>(null);
   const [useFolder, setUseFolder] = useState(false);
   const [folder, setFolder] = useState(() => defaultBatchFolder(new Date()));
@@ -311,11 +370,13 @@ function TabsView({ state, actions, busy, canSend, run }: ViewProps) {
     );
   }
 
-  const items = state.allTabs.flatMap((g) => g.media.map((m) => ({ ...m, tabId: g.tabId })));
-  const downloadable = items.filter((m) => m.downloadable);
+  const tabs = state.allTabs.map((g) => ({ ...g, entries: entriesOf(g.media) }));
+  const downloadable = tabs
+    .flatMap((g) => g.entries.map((e) => ({ ...e, tabId: g.tabId })))
+    .filter((e) => e.chosen.downloadable);
   // Everything is selected until the user changes the selection.
-  const picked = selected ?? new Set(downloadable.map((m) => m.url));
-  const chosen = downloadable.filter((m) => picked.has(m.url));
+  const picked = selected ?? new Set(downloadable.map((e) => e.id));
+  const chosen = downloadable.filter((e) => picked.has(e.id));
   const folderName = folder.trim();
   const folderValid = subfolderName.safeParse(folderName).success;
 
@@ -340,13 +401,14 @@ function TabsView({ state, actions, busy, canSend, run }: ViewProps) {
         <p className="py-2 text-sm text-muted">No media found in open tabs yet.</p>
       ) : (
         <div className="max-h-64 space-y-2 overflow-y-auto">
-          {state.allTabs.map((g) => (
+          {tabs.map((g) => (
             <div key={g.tabId} role="group" aria-label={g.title}>
               <p className="truncate text-xs font-medium text-muted" title={g.title}>
                 {g.title}
               </p>
               <MediaList
-                items={g.media}
+                items={g.entries}
+                pick={pick}
                 selected={picked}
                 setSelected={(fn) => {
                   setSelected(fn(picked));
@@ -408,10 +470,10 @@ function TabsView({ state, actions, busy, canSend, run }: ViewProps) {
               onClick={() =>
                 void run(async () => {
                   await actions.downloadAll(
-                    chosen.map((m) =>
+                    chosen.map(({ chosen: m, tabId }) =>
                       m.filename
-                        ? { url: m.url, filename: m.filename, tabId: m.tabId }
-                        : { url: m.url, tabId: m.tabId },
+                        ? { url: m.url, filename: m.filename, tabId }
+                        : { url: m.url, tabId },
                     ),
                     useFolder ? folderName : undefined,
                   );
@@ -438,40 +500,45 @@ type SetSelection = (fn: (s: Set<string>) => Set<string>) => void;
 
 function MediaList({
   items,
+  pick,
   selected,
   setSelected,
   busy,
   canSend,
   capture,
 }: {
-  items: DetectedMedia[];
+  items: Entry[];
+  pick: ViewProps["pick"];
   selected: Set<string>;
   setSelected: SetSelection;
   busy: boolean;
   canSend: boolean;
   capture: (url: string) => Promise<void>;
 }) {
-  function toggle(url: string) {
+  function toggle(id: string) {
     setSelected((s) => {
       const next = new Set(s);
-      if (next.has(url)) next.delete(url);
-      else next.add(url);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   }
   return (
     <ul className="max-h-56 space-y-1 overflow-y-auto">
-      {items.map((m) => (
-        <li key={m.url}>
+      {items.map(({ id, variants, chosen: m }) => (
+        <li
+          key={id}
+          className={`flex items-center gap-2 rounded px-1.5 py-1 ${m.downloadable ? "hover:bg-hover" : ""}`}
+        >
           <label
-            className={`flex items-center gap-2 rounded px-1.5 py-1 ${m.downloadable ? "hover:bg-hover" : "opacity-60"}`}
+            className={`flex min-w-0 flex-1 items-center gap-2 ${m.downloadable ? "" : "opacity-60"}`}
           >
             <input
               type="checkbox"
               disabled={!m.downloadable}
-              checked={selected.has(m.url)}
+              checked={selected.has(id)}
               onChange={() => {
-                toggle(m.url);
+                toggle(id);
               }}
               aria-label={`Select ${m.filename ?? m.url}`}
             />
@@ -481,24 +548,66 @@ function MediaList({
               </span>
               <span className="block text-xs text-muted">
                 {KIND_LABEL[m.kind]}
+                {variants.length === 1 && m.height !== null ? ` · ${String(m.height)}p` : ""}
                 {m.sizeBytes !== null ? ` · ${formatBytes(m.sizeBytes)}` : ""}
                 {m.downloadable ? "" : " · open in the app to choose a format"}
               </span>
             </span>
-            {m.downloadable ? null : (
-              <button
-                type="button"
-                className="link shrink-0"
-                disabled={busy || !canSend}
-                onClick={() => void capture(m.url)}
-              >
-                Open in app
-              </button>
-            )}
           </label>
+          {variants.length > 1 ? (
+            <VariantSelect
+              name={m.filename ?? m.url}
+              variants={variants}
+              chosen={m}
+              onPick={(variant) => {
+                pick(id, variant);
+              }}
+            />
+          ) : null}
+          {m.downloadable ? null : (
+            <button
+              type="button"
+              className="link shrink-0"
+              disabled={busy || !canSend}
+              onClick={() => void capture(m.url)}
+            >
+              Open in app
+            </button>
+          )}
         </li>
       ))}
     </ul>
+  );
+}
+
+function VariantSelect({
+  name,
+  variants,
+  chosen,
+  onPick,
+}: {
+  name: string;
+  variants: DetectedMedia[];
+  chosen: DetectedMedia;
+  onPick: (variant: DetectedMedia) => void;
+}) {
+  const labels = variantLabels(variants);
+  return (
+    <select
+      aria-label={`Quality for ${name}`}
+      className="border-line bg-bg shrink-0 rounded border px-1 py-0.5 text-xs"
+      value={variants.indexOf(chosen)}
+      onChange={(e) => {
+        const variant = variants[Number(e.target.value)];
+        if (variant) onPick(variant);
+      }}
+    >
+      {variants.map((v, i) => (
+        <option key={v.url} value={i}>
+          {labels[i]}
+        </option>
+      ))}
+    </select>
   );
 }
 
@@ -507,17 +616,17 @@ function SelectAll({
   selected,
   setSelected,
 }: {
-  all: DetectedMedia[];
+  all: Entry[];
   selected: Set<string>;
   setSelected: SetSelection;
 }) {
-  const allChosen = all.every((m) => selected.has(m.url));
+  const allChosen = all.every((e) => selected.has(e.id));
   return (
     <button
       type="button"
       className="link"
       onClick={() => {
-        setSelected(() => (allChosen ? new Set() : new Set(all.map((m) => m.url))));
+        setSelected(() => (allChosen ? new Set() : new Set(all.map((e) => e.id))));
       }}
     >
       {allChosen ? "Select none" : "Select all"}
@@ -555,6 +664,7 @@ function SettingsPanel({
           checked={settings.videoOnly}
           onChange={(e) => {
             void save({
+              ...settings,
               videoOnly: e.target.checked,
               minVideoMB: sizeValid ? parsed : settings.minVideoMB,
             });

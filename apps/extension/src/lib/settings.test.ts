@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import { fromPage, fromResponse } from "./detect";
-import { DEFAULT_SETTINGS, defaultBatchFolder, needsSize, parseSettings, passes } from "./settings";
+import {
+  DEFAULT_SETTINGS,
+  defaultBatchFolder,
+  groupPasses,
+  needsSize,
+  parseSettings,
+  passes,
+} from "./settings";
 
 const MB = 1024 * 1024;
-const on = { videoOnly: true, minVideoMB: 50 };
+const on = { videoOnly: true, minVideoMB: 50, quality: 360 } as const;
 
 function page(url: string) {
   const m = fromPage(url);
@@ -16,7 +23,7 @@ const video = (size: number | null) => ({ ...page("https://e.com/v.mp4"), sizeBy
 
 describe("settings", () => {
   it("defaults to showing everything, with a 50 MB minimum ready", () => {
-    expect(DEFAULT_SETTINGS).toEqual({ videoOnly: false, minVideoMB: 50 });
+    expect(DEFAULT_SETTINGS).toEqual({ videoOnly: false, minVideoMB: 50, quality: 360 });
     expect(parseSettings(undefined)).toEqual(DEFAULT_SETTINGS);
     expect(parseSettings({ videoOnly: true })).toEqual(on);
     expect(parseSettings({ videoOnly: "yes", minVideoMB: -1 })).toEqual(DEFAULT_SETTINGS);
@@ -39,6 +46,11 @@ describe("settings", () => {
       responseHeaders: [{ name: "content-length", value: String(900 * MB) }],
     });
     expect(big && passes(big, on)).toBe(false);
+  });
+
+  it("keeps all qualities of a video when one is big enough", () => {
+    expect(groupPasses({ variants: [video(80 * MB), video(20 * MB)] }, on)).toBe(true);
+    expect(groupPasses({ variants: [video(30 * MB), video(null)] }, on)).toBe(false);
   });
 
   it("keeps streams, which have no single size", () => {

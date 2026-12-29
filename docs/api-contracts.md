@@ -228,5 +228,5 @@ by the host when the app appears or goes away).
 
 Validated with Zod in `apps/extension/src/background/messages.ts`:
 
-- Popup → service worker: `popup.scan`, `popup.scanAll`, `popup.download`, `popup.downloadAll` (items from several tabs, optional `subfolder`), `popup.settings` (`{ videoOnly, minVideoMB }`, stored in `chrome.storage.local`), `popup.control`, `popup.detectionChanged`, `popup.reconnect`. These are accepted only when `sender.url` is our popup.
-- Content script → service worker: `content.pageMedia` hints only.
+- Popup → service worker: `popup.scan`, `popup.scanAll`, `popup.download`, `popup.downloadAll` (items from several tabs, optional `subfolder`), `popup.settings` (`{ videoOnly, minVideoMB, quality }`, stored in `chrome.storage.local`), `popup.control`, `popup.detectionChanged`, `popup.reconnect`. These are accepted only when `sender.url` is our popup.
+- Content script → service worker: `content.pageMedia` hints only (`url`, optional `kind`, `height`, `title` and `group`, which is shared by qualities of one video).

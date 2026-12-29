@@ -24,6 +24,9 @@ export function App() {
     port.onMessage.addListener((s: PopupState) => {
       setState(s);
     });
+    // "All tabs" is the first view. Without access to all sites this is refused
+    // and the view asks for it instead.
+    void send({ type: "popup.scanAll" }).catch(() => undefined);
     void chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
       const id = tab?.id ?? null;
       setTabId(id);

@@ -1,4 +1,5 @@
 /** Classifies URLs and HTTP responses as downloadable media. Pure functions. */
+import { heightFromUrl, withoutRange } from "./identity";
 
 export type MediaKind = "video" | "audio" | "image" | "archive" | "document" | "stream";
 
@@ -12,6 +13,12 @@ export interface DetectedMedia {
   source: "network" | "page";
   /** Streams (HLS/DASH) need extraction (Phase 4) and can't be sent yet. */
   downloadable: boolean;
+  /** Video quality as a height in pixels (720 for 720p), if known. */
+  height: number | null;
+  /** Items the page offers as qualities of one video share this value. */
+  group: string | null;
+  /** The video's title on the page, if one was found. */
+  title: string | null;
 }
 
 const BY_EXTENSION: Record<string, MediaKind> = {
@@ -121,23 +128,46 @@ export function fromResponse(details: {
   const contentType = header(details.responseHeaders, "content-type");
   const kind = classify(details.url, contentType);
   if (!kind) return null;
-  const sizeBytes = sizeFromHeaders(details.responseHeaders);
-  if (kind !== "stream" && sizeBytes !== null && sizeBytes < MIN_NETWORK_BYTES) return null;
+  const url = withoutRange(details.url);
+  const responseBytes = sizeFromHeaders(details.responseHeaders);
+  if (kind !== "stream" && responseBytes !== null && responseBytes < MIN_NETWORK_BYTES) {
+    return null;
+  }
   return {
-    url: details.url,
+    url,
     kind,
-    filename: fileNameFromUrl(details.url),
-    sizeBytes,
+    filename: fileNameFromUrl(url),
+    // A piece requested through URL parameters says nothing about the whole file.
+    sizeBytes: url === details.url ? responseBytes : null,
     contentType,
     source: "network",
     downloadable: kind !== "stream",
+    height: qualityOf(url, kind),
+    group: null,
+    title: null,
   };
 }
 
+function qualityOf(url: string, kind: MediaKind): number | null {
+  return kind === "video" || kind === "stream" ? heightFromUrl(url) : null;
+}
+
+/** What the page's markup says about an item, beyond its URL. */
+export interface PageHints {
+  height?: number | undefined;
+  group?: string | undefined;
+  title?: string | undefined;
+}
+
 /** Media found by the content script (links, <video>, <audio>, <img>). */
-export function fromPage(url: string, hint?: MediaKind): DetectedMedia | null {
-  const kind = classify(url) ?? hint ?? null;
-  if (!kind || !isHttpUrl(url)) return null;
+export function fromPage(
+  rawUrl: string,
+  hint?: MediaKind,
+  hints: PageHints = {},
+): DetectedMedia | null {
+  const kind = classify(rawUrl) ?? hint ?? null;
+  if (!kind || !isHttpUrl(rawUrl)) return null;
+  const url = withoutRange(rawUrl);
   return {
     url,
     kind,
@@ -146,5 +176,8 @@ export function fromPage(url: string, hint?: MediaKind): DetectedMedia | null {
     contentType: null,
     source: "page",
     downloadable: kind !== "stream",
+    height: hints.height ?? qualityOf(url, kind),
+    group: hints.group ?? null,
+    title: hints.title ?? null,
   };
 }

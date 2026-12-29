@@ -31,6 +31,10 @@ export async function startSite(dir: string): Promise<{ server: Server; origin: 
   writeFileSync(join(dir, "files", "notes.pdf"), Buffer.alloc(200 * 1024, 1));
   writeFileSync(join(dir, "files", "lecture.mp4"), Buffer.alloc(2 * 1024 * 1024, 3));
   writeFileSync(join(dir, "files", "teaser.mp4"), Buffer.alloc(100 * 1024, 5));
+  // Sizes differ, as they do between real qualities.
+  for (const [i, name] of ["aaa", "bbb", "ccc", "x1", "x2", "x3"].entries()) {
+    writeFileSync(join(dir, "files", `${name}.mp4`), Buffer.alloc((200 + i) * 1024, i));
+  }
   const server = createServer((req, res) => {
     const path = new URL(req.url ?? "/", "http://x").pathname;
     if (path === "/page.html") {
@@ -47,6 +51,23 @@ export async function startSite(dir: string): Promise<{ server: Server; origin: 
       res.end(`<!doctype html><title>Video page</title>
         <a href="/files/lecture.mp4">lecture</a>
         <a href="/files/teaser.mp4">teaser</a>`);
+      return;
+    }
+    if (path === "/qualities.html") {
+      res.setHeader("content-type", "text/html");
+      res.end(`<!doctype html><title>Holiday: the &quot;movie&quot; – Some Site</title><h1>Holiday: the &quot;movie&quot;</h1>
+        <video preload="none">
+          <source src="/files/ccc.mp4" size="1080">
+          <source src="/files/bbb.mp4" size="720">
+          <source src="/files/aaa.mp4?token=1" size="360">
+        </video>
+        <a href="/files/aaa.mp4?token=2">Watch</a>
+        <a href="/files/aaa.mp4?utm_source=x#t=10">Watch again</a>
+        <ul>
+          <li><a href="/files/x1.mp4">480p (10 MB)</a></li>
+          <li><a href="/files/x2.mp4">720p (20 MB)</a></li>
+          <li><a href="/files/x3.mp4">1080p (30 MB)</a></li>
+        </ul>`);
       return;
     }
     if (path.startsWith("/files/")) {

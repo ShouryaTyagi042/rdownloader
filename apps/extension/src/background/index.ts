@@ -5,9 +5,17 @@
  */
 import { bridgeTaskSchema, hostEventSchemas, type BridgeTask } from "@rdownloader/shared";
 
-import { fromPage, fromResponse, isHttpUrl, type DetectedMedia } from "@/lib/detect";
+import { fromPage, fromResponse, isHttpUrl } from "@/lib/detect";
+import { groupMedia, nameFromTab, type MediaGroup } from "@/lib/groups";
+import { mediaKey } from "@/lib/identity";
 import { probeSize } from "@/lib/probe";
-import { DEFAULT_SETTINGS, needsSize, parseSettings, passes, type Settings } from "@/lib/settings";
+import {
+  DEFAULT_SETTINGS,
+  groupPasses,
+  needsSize,
+  parseSettings,
+  type Settings,
+} from "@/lib/settings";
 import { addMedia, badgeText, clearTab, mediaFor, setSize, type TabMedia } from "@/lib/tab-media";
 import type { PopupState, TabGroup } from "@/popup/state";
 
@@ -29,7 +37,7 @@ const popups = new Map<chrome.runtime.Port, number | null>();
 let lastError: string | null = null;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
 let settings: Settings = DEFAULT_SETTINGS;
-/** URLs whose size was (or is being) looked up, so each is probed once. */
+/** Files (by media key) whose size was (or is being) looked up, so each is probed once. */
 const probed = new Set<string>();
 const probeQueue: string[] = [];
 let probing = 0;
@@ -148,34 +156,49 @@ function scheduleIdleDisconnect(): void {
 
 // ── popup state ────────────────────────────────────────────────────────────
 
-const keep = (m: DetectedMedia) => passes(m, settings);
+const keep = (g: MediaGroup) => groupPasses(g, settings);
 
 async function stateFor(tabId: number | null): Promise<PopupState> {
   const detection = await chrome.permissions.contains(ALL_URLS);
+  const tab = tabId === null ? undefined : await chrome.tabs.get(tabId).catch(() => undefined);
   return {
     status: bridge.connectionStatus,
     detection,
     settings,
-    media: tabId === null ? [] : mediaFor(media, tabId).filter(keep),
+    media:
+      tabId === null ? [] : nameFromTab(groupMedia(mediaFor(media, tabId)), tab ?? {}).filter(keep),
     allTabs: await tabGroups(),
     downloads: [...downloads.values()],
     lastError,
   };
 }
 
-/** Shown media of every open tab, each URL listed once (first tab wins). */
+/** Shown media of every open tab, each video listed once (first tab wins). */
 async function tabGroups(): Promise<TabGroup[]> {
   const tabs = await chrome.tabs.query({});
-  const seen = new Set<string>();
   const groups: TabGroup[] = [];
+  const owner = new Map<string, TabGroup>();
+  const urls = new Map<number, string | undefined>();
+  const all = [];
   for (const tab of tabs) {
     if (tab.id === undefined) continue;
-    const items = mediaFor(media, tab.id).filter((m) => keep(m) && !seen.has(m.url));
-    if (items.length === 0) continue;
-    for (const m of items) seen.add(m.url);
-    groups.push({ tabId: tab.id, title: tab.title ?? tab.url ?? "Tab", media: items });
+    const group: TabGroup = { tabId: tab.id, title: tab.title ?? tab.url ?? "Tab", media: [] };
+    groups.push(group);
+    urls.set(tab.id, tab.url);
+    for (const m of mediaFor(media, tab.id)) {
+      const key = mediaKey(m.url);
+      if (!owner.has(key)) owner.set(key, group);
+      all.push(m);
+    }
   }
-  return groups;
+  // Grouping everything at once also joins qualities found in different tabs.
+  for (const g of groupMedia(all)) owner.get(g.id)?.media.push(g);
+  return groups
+    .map((g) => ({
+      ...g,
+      media: nameFromTab(g.media, { title: g.title, url: urls.get(g.tabId) }).filter(keep),
+    }))
+    .filter((g) => g.media.length > 0);
 }
 
 function broadcast(): void {
@@ -298,7 +321,7 @@ async function handlePopup(message: PopupMessage): Promise<unknown> {
 async function handleContent(tabId: number, message: ContentMessage): Promise<unknown> {
   await ready;
   const found = message.items.flatMap((item) => {
-    const m = fromPage(item.url, item.kind);
+    const m = fromPage(item.url, item.kind, item);
     return m ? [m] : [];
   });
   updateMedia(addMedia(media, tabId, found), tabId);
@@ -383,7 +406,18 @@ chrome.runtime.onInstalled.addListener(() => {
   });
 });
 
-chrome.contextMenus.onClicked.addListener((info) => {
+/** The title-based name the popup would use, if this file was detected in the tab. */
+function knownName(url: string, tab: chrome.tabs.Tab | undefined): string | undefined {
+  if (tab?.id === undefined) return undefined;
+  const key = mediaKey(url);
+  return (
+    nameFromTab(groupMedia(mediaFor(media, tab.id)), tab)
+      .flatMap((g) => g.variants)
+      .find((m) => mediaKey(m.url) === key && m.title !== null)?.filename ?? undefined
+  );
+}
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === CAPTURE_MENU_ID) {
     const target = info.linkUrl ?? info.srcUrl ?? info.pageUrl;
     const page = info.pageUrl && isHttpUrl(info.pageUrl) ? info.pageUrl : undefined;
@@ -416,7 +450,7 @@ chrome.contextMenus.onClicked.addListener((info) => {
   const pageUrl = info.pageUrl && isHttpUrl(info.pageUrl) ? info.pageUrl : undefined;
   void ready
     .then(() => ensureConnected())
-    .then(() => sendDownload(url, undefined, pageUrl))
+    .then(() => sendDownload(url, knownName(url, tab), pageUrl))
     .then((result) => {
       if (!result.ok) notify("send-failed", "Couldn't send to RDownloader", result.error);
     });
@@ -486,8 +520,9 @@ function queueProbes(): void {
     if (!granted) return;
     for (const items of Object.values(media)) {
       for (const m of items) {
-        if (needsSize(m, settings) && !probed.has(m.url)) {
-          probed.add(m.url);
+        const key = mediaKey(m.url);
+        if (needsSize(m, settings) && !probed.has(key)) {
+          probed.add(key);
           probeQueue.push(m.url);
         }
       }
