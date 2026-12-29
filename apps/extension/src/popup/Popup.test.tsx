@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { fromPage, type DetectedMedia } from "@/lib/detect";
+import { DEFAULT_SETTINGS } from "@/lib/settings";
 
 import { Popup, type PopupActions } from "./Popup";
 import type { PopupState } from "./state";
@@ -16,6 +17,9 @@ function actions(): PopupActions {
     enableDetection: vi.fn(() => Promise.resolve()),
     reconnect: vi.fn(() => Promise.resolve()),
     capture: vi.fn(() => Promise.resolve()),
+    scanAll: vi.fn(() => Promise.resolve()),
+    downloadAll: vi.fn(() => Promise.resolve()),
+    saveSettings: vi.fn(() => Promise.resolve()),
   };
 }
 
@@ -29,7 +33,9 @@ function state(overrides: Partial<PopupState> = {}): PopupState {
   return {
     status: "connected",
     detection: true,
+    settings: DEFAULT_SETTINGS,
     media: [],
+    allTabs: [],
     downloads: [],
     lastError: null,
     ...overrides,
@@ -138,5 +144,93 @@ describe("Popup", () => {
     expect(a.capture).toHaveBeenCalledWith("https://e.com/live.m3u8");
     await user.click(screen.getByRole("button", { name: /Send this page to RDownloader/ }));
     expect(a.capture).toHaveBeenLastCalledWith();
+  });
+
+  it("turns on the video size filter and changes the minimum size", async () => {
+    const user = userEvent.setup();
+    const a = actions();
+    render(<Popup state={state()} actions={a} />);
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    await user.click(screen.getByLabelText("Only detect videos larger than"));
+    expect(a.saveSettings).toHaveBeenCalledWith({ videoOnly: true, minVideoMB: 50 });
+
+    const size = screen.getByLabelText("Minimum video size in MB");
+    await user.clear(size);
+    await user.type(size, "200{Enter}");
+    expect(a.saveSettings).toHaveBeenLastCalledWith({ videoOnly: false, minVideoMB: 200 });
+  });
+
+  it("rejects a minimum size that isn't a whole number", async () => {
+    const user = userEvent.setup();
+    const a = actions();
+    render(<Popup state={state()} actions={a} />);
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    const size = screen.getByLabelText("Minimum video size in MB");
+    await user.clear(size);
+    await user.type(size, "0{Enter}");
+    expect(screen.getByText(/whole number from 1/)).toBeInTheDocument();
+    expect(a.saveSettings).not.toHaveBeenCalled();
+  });
+
+  const allTabs = [
+    { tabId: 1, title: "Videos one", media: [media("https://e.com/a.mp4")] },
+    {
+      tabId: 2,
+      title: "Videos two",
+      media: [media("https://f.com/b.mp4"), media("https://f.com/live.m3u8")],
+    },
+  ];
+
+  it("scans all tabs and downloads everything to the default folder", async () => {
+    const user = userEvent.setup();
+    const a = actions();
+    render(<Popup state={state({ allTabs })} actions={a} />);
+    await user.click(screen.getByRole("tab", { name: /All tabs/ }));
+    expect(a.scanAll).toHaveBeenCalled();
+    expect(screen.getByRole("group", { name: "Videos two" })).toBeInTheDocument();
+    expect(screen.getByText("Files go to your default download folder.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Download all (2)" }));
+    expect(a.downloadAll).toHaveBeenCalledWith(
+      [
+        { url: "https://e.com/a.mp4", filename: "a.mp4", tabId: 1 },
+        { url: "https://f.com/b.mp4", filename: "b.mp4", tabId: 2 },
+      ],
+      undefined,
+    );
+  });
+
+  it("downloads tabs into a new subfolder when asked", async () => {
+    const user = userEvent.setup();
+    const a = actions();
+    render(<Popup state={state({ allTabs })} actions={a} />);
+    await user.click(screen.getByRole("tab", { name: /All tabs/ }));
+    await user.click(screen.getByLabelText("Save in a new subfolder"));
+    const name = screen.getByLabelText("Subfolder name");
+    expect((name as HTMLInputElement).value).toMatch(/^Tabs \d{4}-\d{2}-\d{2}/);
+
+    await user.clear(name);
+    await user.type(name, "../escape");
+    expect(screen.getByRole("button", { name: "Download all (2)" })).toBeDisabled();
+
+    await user.clear(name);
+    await user.type(name, "Lectures");
+    await user.click(screen.getByLabelText("Select a.mp4"));
+    await user.click(screen.getByRole("button", { name: "Download selected (1)" }));
+    expect(a.downloadAll).toHaveBeenCalledWith(
+      [{ url: "https://f.com/b.mp4", filename: "b.mp4", tabId: 2 }],
+      "Lectures",
+    );
+  });
+
+  it("asks for site access before scanning all tabs", async () => {
+    const user = userEvent.setup();
+    const a = actions();
+    render(<Popup state={state({ detection: false })} actions={a} />);
+    await user.click(screen.getByRole("tab", { name: /All tabs/ }));
+    expect(a.scanAll).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Allow and scan all tabs" }));
+    expect(a.enableDetection).toHaveBeenCalled();
+    expect(a.scanAll).toHaveBeenCalled();
   });
 });

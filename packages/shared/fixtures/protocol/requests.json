@@ -31,6 +31,14 @@
       }
     },
     {
+      "id": "b2",
+      "type": "addDownload",
+      "payload": {
+        "url": "https://example.com/b.mp4",
+        "subfolder": "Open tabs 2026-12-29"
+      }
+    },
+    {
       "id": "c",
       "type": "pause",
       "payload": {
@@ -262,6 +270,61 @@
         "payload": {
           "url": "https://x/y",
           "format": "best"
+        }
+      }
+    },
+    {
+      "name": "subfolder with a path separator",
+      "message": {
+        "id": "1",
+        "type": "addDownload",
+        "payload": {
+          "url": "https://example.com/a.mp4",
+          "subfolder": "a/b"
+        }
+      }
+    },
+    {
+      "name": "subfolder that climbs out",
+      "message": {
+        "id": "1",
+        "type": "addDownload",
+        "payload": {
+          "url": "https://example.com/a.mp4",
+          "subfolder": "../x"
+        }
+      }
+    },
+    {
+      "name": "subfolder that is hidden or dot-only",
+      "message": {
+        "id": "1",
+        "type": "addDownload",
+        "payload": {
+          "url": "https://example.com/a.mp4",
+          "subfolder": ".."
+        }
+      }
+    },
+    {
+      "name": "empty subfolder",
+      "message": {
+        "id": "1",
+        "type": "addDownload",
+        "payload": {
+          "url": "https://example.com/a.mp4",
+          "subfolder": "  "
+        }
+      }
+    },
+    {
+      "name": "subfolder too long",
+      "message": {
+        "id": "1",
+        "type": "addDownload",
+        "payload": {
+          "url": "https://example.com/a.mp4",
+          "subfolder": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
         }
       }
     }

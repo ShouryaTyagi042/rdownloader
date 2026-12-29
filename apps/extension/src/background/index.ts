@@ -5,9 +5,11 @@
  */
 import { bridgeTaskSchema, hostEventSchemas, type BridgeTask } from "@rdownloader/shared";
 
-import { fromPage, fromResponse, isHttpUrl } from "@/lib/detect";
-import { addMedia, badgeText, clearTab, mediaFor, type TabMedia } from "@/lib/tab-media";
-import type { PopupState } from "@/popup/state";
+import { fromPage, fromResponse, isHttpUrl, type DetectedMedia } from "@/lib/detect";
+import { probeSize } from "@/lib/probe";
+import { DEFAULT_SETTINGS, needsSize, parseSettings, passes, type Settings } from "@/lib/settings";
+import { addMedia, badgeText, clearTab, mediaFor, setSize, type TabMedia } from "@/lib/tab-media";
+import type { PopupState, TabGroup } from "@/popup/state";
 
 import { authorize, type ContentMessage, type PopupMessage } from "./messages";
 import { HOST_NAME, NativeBridge, NativeError } from "./native-bridge";
@@ -17,6 +19,7 @@ const MENU_ID = "rdownloader-download";
 const CAPTURE_MENU_ID = "rdownloader-capture";
 const ALL_URLS = { origins: ["<all_urls>"] };
 const IDLE_DISCONNECT_MS = 60_000;
+const PROBE_CONCURRENCY = 4;
 
 let media: TabMedia = {};
 /** Downloads started from this extension, for completion notifications. */
@@ -25,11 +28,21 @@ const downloads = new Map<string, BridgeTask>();
 const popups = new Map<chrome.runtime.Port, number | null>();
 let lastError: string | null = null;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
+let settings: Settings = DEFAULT_SETTINGS;
+/** URLs whose size was (or is being) looked up, so each is probed once. */
+const probed = new Set<string>();
+const probeQueue: string[] = [];
+let probing = 0;
 
-const ready = chrome.storage.session.get(["media", "ours"]).then((stored) => {
-  media = (stored.media as TabMedia | undefined) ?? {};
-  ours = new Set((stored.ours as string[] | undefined) ?? []);
-});
+const ready = Promise.all([
+  chrome.storage.session.get(["media", "ours"]).then((stored) => {
+    media = (stored.media as TabMedia | undefined) ?? {};
+    ours = new Set((stored.ours as string[] | undefined) ?? []);
+  }),
+  chrome.storage.local.get("settings").then((stored) => {
+    settings = parseSettings(stored.settings);
+  }),
+]).then(() => undefined);
 
 const bridge = new NativeBridge(
   () => chrome.runtime.connectNative(HOST_NAME),
@@ -135,15 +148,34 @@ function scheduleIdleDisconnect(): void {
 
 // ── popup state ────────────────────────────────────────────────────────────
 
+const keep = (m: DetectedMedia) => passes(m, settings);
+
 async function stateFor(tabId: number | null): Promise<PopupState> {
   const detection = await chrome.permissions.contains(ALL_URLS);
   return {
     status: bridge.connectionStatus,
     detection,
-    media: tabId === null ? [] : [...mediaFor(media, tabId)],
+    settings,
+    media: tabId === null ? [] : mediaFor(media, tabId).filter(keep),
+    allTabs: await tabGroups(),
     downloads: [...downloads.values()],
     lastError,
   };
+}
+
+/** Shown media of every open tab, each URL listed once (first tab wins). */
+async function tabGroups(): Promise<TabGroup[]> {
+  const tabs = await chrome.tabs.query({});
+  const seen = new Set<string>();
+  const groups: TabGroup[] = [];
+  for (const tab of tabs) {
+    if (tab.id === undefined) continue;
+    const items = mediaFor(media, tab.id).filter((m) => keep(m) && !seen.has(m.url));
+    if (items.length === 0) continue;
+    for (const m of items) seen.add(m.url);
+    groups.push({ tabId: tab.id, title: tab.title ?? tab.url ?? "Tab", media: items });
+  }
+  return groups;
 }
 
 function broadcast(): void {
@@ -210,16 +242,36 @@ async function handlePopup(message: PopupMessage): Promise<unknown> {
         files: ["content.js"],
       });
       return null;
+    case "popup.scanAll":
+      return scanAllTabs();
     case "popup.download": {
       await ensureConnected();
-      const tab = await chrome.tabs.get(message.tabId).catch(() => undefined);
-      const pageUrl = tab?.url && isHttpUrl(tab.url) ? tab.url : undefined;
+      const pageUrl = await pageUrlOf(message.tabId);
       const results = [];
       for (const item of message.items) {
         results.push(await sendDownload(item.url, item.filename, pageUrl));
       }
       return results;
     }
+    case "popup.downloadAll": {
+      await ensureConnected();
+      const pages = new Map<number, string | undefined>();
+      const results = [];
+      for (const item of message.items) {
+        if (!pages.has(item.tabId)) pages.set(item.tabId, await pageUrlOf(item.tabId));
+        results.push(
+          await sendDownload(item.url, item.filename, pages.get(item.tabId), message.subfolder),
+        );
+      }
+      return results;
+    }
+    case "popup.settings":
+      settings = message.settings;
+      await chrome.storage.local.set({ settings });
+      refreshAllBadges();
+      queueProbes();
+      broadcast();
+      return null;
     case "popup.capture": {
       await ensureConnected();
       const tab = await chrome.tabs.get(message.tabId).catch(() => undefined);
@@ -233,6 +285,7 @@ async function handlePopup(message: PopupMessage): Promise<unknown> {
       return bridge.control(message.action, message.downloadId);
     case "popup.detectionChanged":
       await syncDetection();
+      queueProbes();
       broadcast();
       return null;
     case "popup.reconnect":
@@ -252,10 +305,38 @@ async function handleContent(tabId: number, message: ContentMessage): Promise<un
   return found.length;
 }
 
+async function pageUrlOf(tabId: number): Promise<string | undefined> {
+  const tab = await chrome.tabs.get(tabId).catch(() => undefined);
+  return tab?.url && isHttpUrl(tab.url) ? tab.url : undefined;
+}
+
+/**
+ * Injects the page scanner into every open http(s) tab. Chrome only lets us
+ * script background tabs with the "all sites" permission. Tabs that can't be
+ * scanned (discarded, chrome:// pages, the Web Store) are skipped.
+ */
+async function scanAllTabs(): Promise<{ scanned: number; skipped: number }> {
+  if (!(await chrome.permissions.contains(ALL_URLS))) {
+    throw new Error("Allow access to all sites to scan every open tab.");
+  }
+  const tabs = (await chrome.tabs.query({})).filter(
+    (t): t is chrome.tabs.Tab & { id: number } =>
+      t.id !== undefined && !t.discarded && t.url !== undefined && isHttpUrl(t.url),
+  );
+  const results = await Promise.allSettled(
+    tabs.map((t) =>
+      chrome.scripting.executeScript({ target: { tabId: t.id }, files: ["content.js"] }),
+    ),
+  );
+  const scanned = results.filter((r) => r.status === "fulfilled").length;
+  return { scanned, skipped: results.length - scanned };
+}
+
 async function sendDownload(
   url: string,
   filename: string | undefined,
   pageUrl: string | undefined,
+  subfolder?: string,
 ) {
   try {
     const task = bridgeTaskSchema.parse(
@@ -263,6 +344,7 @@ async function sendDownload(
         url,
         ...(filename ? { filename } : {}),
         ...(pageUrl ? { referrer: pageUrl, pageUrl } : {}),
+        ...(subfolder ? { subfolder } : {}),
       }),
     );
     ours.add(task.id);
@@ -379,15 +461,68 @@ function updateMedia(next: TabMedia, tabId: number): void {
   if (next === media) return;
   media = next;
   void chrome.storage.session.set({ media });
-  void chrome.action.setBadgeText({ tabId, text: badgeText(media, tabId) });
-  void chrome.action.setBadgeBackgroundColor({ tabId, color: "#4f8cf0" });
+  refreshBadge(tabId);
+  queueProbes();
   broadcast();
+}
+
+function refreshBadge(tabId: number): void {
+  void chrome.action
+    .setBadgeText({ tabId, text: badgeText(media, tabId, keep) })
+    .catch(() => undefined);
+  void chrome.action.setBadgeBackgroundColor({ tabId, color: "#4f8cf0" }).catch(() => undefined);
+}
+
+function refreshAllBadges(): void {
+  for (const key of Object.keys(media)) refreshBadge(Number(key));
+}
+
+// ── size lookups for the video filter ──────────────────────────────────────
+
+/** Queues videos of unknown size, so the size filter can judge them. */
+function queueProbes(): void {
+  if (!settings.videoOnly) return;
+  void chrome.permissions.contains(ALL_URLS).then((granted) => {
+    if (!granted) return;
+    for (const items of Object.values(media)) {
+      for (const m of items) {
+        if (needsSize(m, settings) && !probed.has(m.url)) {
+          probed.add(m.url);
+          probeQueue.push(m.url);
+        }
+      }
+    }
+    pumpProbes();
+  });
+}
+
+function pumpProbes(): void {
+  while (probing < PROBE_CONCURRENCY && probeQueue.length > 0) {
+    const url = probeQueue.shift();
+    if (url === undefined) break;
+    probing += 1;
+    void probeSize(url)
+      .then((size) => {
+        if (size === null) return;
+        const next = setSize(media, url, size);
+        if (next === media) return;
+        media = next;
+        void chrome.storage.session.set({ media });
+        refreshAllBadges();
+        broadcast();
+      })
+      .finally(() => {
+        probing -= 1;
+        pumpProbes();
+      });
+  }
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   void ready.then(() => {
     media = clearTab(media, tabId);
     void chrome.storage.session.set({ media });
+    broadcast();
   });
 });
 

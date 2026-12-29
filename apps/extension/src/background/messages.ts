@@ -4,7 +4,10 @@
  * only report what they found on the page. Web pages can't send anything:
  * the manifest declares no `externally_connectable`.
  */
+import { subfolderName } from "@rdownloader/shared";
 import { z } from "zod";
+
+import { settingsSchema } from "@/lib/settings";
 
 const url = z.string().max(8192);
 
@@ -38,6 +41,20 @@ export const popupMessageSchema = z.discriminatedUnion("type", [
     url: url.optional(),
   }),
   z.strictObject({ type: z.literal("popup.detectionChanged") }),
+  /** Scans every open http(s) tab (needs the "all sites" permission). */
+  z.strictObject({ type: z.literal("popup.scanAll") }),
+  /** Downloads items found across tabs, optionally into one new subfolder. */
+  z.strictObject({
+    type: z.literal("popup.downloadAll"),
+    items: z
+      .array(
+        z.strictObject({ url, filename: z.string().max(255).optional(), tabId: z.number().int() }),
+      )
+      .min(1)
+      .max(500),
+    subfolder: subfolderName.optional(),
+  }),
+  z.strictObject({ type: z.literal("popup.settings"), settings: settingsSchema }),
   z.strictObject({ type: z.literal("popup.reconnect") }),
 ]);
 export type PopupMessage = z.infer<typeof popupMessageSchema>;

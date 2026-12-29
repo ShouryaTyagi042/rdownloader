@@ -33,7 +33,19 @@ pub async fn dispatch(
         },
         Command::Ping => Ok(json!({ "appVersion": app_version, "engine": manager.health() })),
         Command::AddDownload(add) => {
+            let destination_dir = match add.subfolder.as_deref() {
+                Some(name) => Some(
+                    manager
+                        .default_subfolder(name)
+                        .await
+                        .map_err(|e| body(e.into()))?
+                        .display()
+                        .to_string(),
+                ),
+                None => None,
+            };
             let request = AddDownloadRequest {
+                destination_dir,
                 url: add.url,
                 filename: add.filename,
                 headers: add.referrer.map(|r| {

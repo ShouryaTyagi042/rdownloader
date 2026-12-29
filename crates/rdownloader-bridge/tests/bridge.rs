@@ -184,6 +184,31 @@ async fn ping_add_list_pause_cancel() {
 }
 
 #[tokio::test]
+async fn add_download_can_save_into_a_subfolder_of_the_default_folder() {
+    let e = env().await;
+    let mut c = Client::authed(&e.dir).await;
+    let added = c
+        .call(json!({ "id": "a", "type": "addDownload", "payload": {
+            "url": "https://example.com/clip.mp4",
+            "subfolder": "Open tabs"
+        }}))
+        .await;
+    assert_eq!(added["type"], "result", "{added}");
+    let dir = std::path::PathBuf::from(added["payload"]["destinationDir"].as_str().unwrap());
+    assert_eq!(dir.file_name().unwrap(), "Open tabs");
+    assert_eq!(dir.parent().unwrap().file_name().unwrap(), "downloads");
+    assert!(dir.is_dir());
+
+    let escape = c
+        .call(json!({ "id": "b", "type": "addDownload", "payload": {
+            "url": "https://example.com/clip.mp4",
+            "subfolder": "../outside"
+        }}))
+        .await;
+    assert_eq!(escape["error"]["code"], "INVALID_REQUEST");
+}
+
+#[tokio::test]
 async fn invalid_requests_get_an_error_and_the_connection_stays_usable() {
     let e = env().await;
     let mut c = Client::authed(&e.dir).await;

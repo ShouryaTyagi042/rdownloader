@@ -165,3 +165,53 @@ test.describe("without the native host registered", () => {
     await expect(popup.getByText(/register-native-host\.sh/)).toBeVisible({ timeout: 15_000 });
   });
 });
+
+test("finds big videos across all tabs and downloads them into a subfolder", async ({
+  context,
+  work,
+  bridgeDir,
+}) => {
+  const site = await startSite(join(work, "site"));
+  const app = await startApp(join(work, "data"), bridgeDir);
+  try {
+    await (await context.newPage()).goto(`${site.origin}/page.html`);
+    await (await context.newPage()).goto(`${site.origin}/videos.html`);
+    const popup = await context.newPage();
+    await openPopup(popup);
+
+    // Only videos of 1 MB or more: clip (1 MB) and lecture (2 MB) pass; the
+    // PDF and the 100 KB teaser are hidden once their sizes are looked up.
+    const saved = await asPopup(popup, {
+      type: "popup.settings",
+      settings: { videoOnly: true, minVideoMB: 1 },
+    });
+    expect(saved.ok).toBe(true);
+
+    await popup.getByRole("tab", { name: /All tabs/ }).click();
+    await expect(popup.getByRole("button", { name: "Download all (2)" })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(popup.getByText("lecture.mp4")).toBeVisible();
+    await expect(popup.getByText("teaser.mp4")).toHaveCount(0);
+    await expect(popup.getByText("notes.pdf")).toHaveCount(0);
+    await expect(popup.getByText("Showing videos of 1 MB or more.")).toBeVisible();
+
+    await popup.getByLabel("Save in a new subfolder").check();
+    await popup.getByLabel("Subfolder name").fill("Open tabs");
+    await popup.getByRole("button", { name: "Download all (2)" }).click();
+
+    const folder = join(work, "data", "downloads", "Open tabs");
+    const size = (name: string) => {
+      try {
+        return statSync(join(folder, name)).size;
+      } catch {
+        return 0;
+      }
+    };
+    await expect.poll(() => size("clip.mp4"), { timeout: 30_000 }).toBe(1024 * 1024);
+    await expect.poll(() => size("lecture.mp4"), { timeout: 30_000 }).toBe(2 * 1024 * 1024);
+  } finally {
+    await stopApp(app);
+    site.server.close();
+  }
+});

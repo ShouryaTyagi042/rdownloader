@@ -29,6 +29,8 @@ export async function startSite(dir: string): Promise<{ server: Server; origin: 
   mkdirSync(join(dir, "files"), { recursive: true });
   writeFileSync(join(dir, "files", "clip.mp4"), Buffer.alloc(1024 * 1024, 7));
   writeFileSync(join(dir, "files", "notes.pdf"), Buffer.alloc(200 * 1024, 1));
+  writeFileSync(join(dir, "files", "lecture.mp4"), Buffer.alloc(2 * 1024 * 1024, 3));
+  writeFileSync(join(dir, "files", "teaser.mp4"), Buffer.alloc(100 * 1024, 5));
   const server = createServer((req, res) => {
     const path = new URL(req.url ?? "/", "http://x").pathname;
     if (path === "/page.html") {
@@ -38,6 +40,13 @@ export async function startSite(dir: string): Promise<{ server: Server; origin: 
         <a href="/files/notes.pdf">notes</a>
         <a href="/live/master.m3u8">live</a>
         <a href="/about.html">about</a>`);
+      return;
+    }
+    if (path === "/videos.html") {
+      res.setHeader("content-type", "text/html");
+      res.end(`<!doctype html><title>Video page</title>
+        <a href="/files/lecture.mp4">lecture</a>
+        <a href="/files/teaser.mp4">teaser</a>`);
       return;
     }
     if (path.startsWith("/files/")) {

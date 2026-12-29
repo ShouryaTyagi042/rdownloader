@@ -206,13 +206,13 @@ and host → Chrome messages are at most 1 MB. Host ↔ app: newline-delimited J
 
 **Requests** (`{ id, type, payload? }`, with `id` matching `[A-Za-z0-9_-]{1,64}`; unknown fields rejected):
 
-| `type`                        | `payload`                                                                                        | Result payload                         |
-| ----------------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------- |
-| `ping`                        | —                                                                                                | `{ appVersion, engine: EngineHealth }` |
-| `addDownload`                 | `{ url, filename?, referrer?, pageUrl?, startPaused? }` (http/https only; no folder, no headers) | `DownloadTask` (`origin: "extension"`) |
-| `listDownloads`               | —                                                                                                | up to 50 `DownloadTask`, newest first  |
-| `pause` / `resume` / `cancel` | `{ downloadId }` (UUID)                                                                          | `DownloadTask`                         |
-| `subscribe`                   | —                                                                                                | `{ subscribed: true }`, then events    |
+| `type`                        | `payload`                                                                                                                                                                  | Result payload                         |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `ping`                        | —                                                                                                                                                                          | `{ appVersion, engine: EngineHealth }` |
+| `addDownload`                 | `{ url, filename?, referrer?, pageUrl?, startPaused?, subfolder? }` (http/https only; no folder path, no headers; `subfolder` is one plain name inside the default folder) | `DownloadTask` (`origin: "extension"`) |
+| `listDownloads`               | —                                                                                                                                                                          | up to 50 `DownloadTask`, newest first  |
+| `pause` / `resume` / `cancel` | `{ downloadId }` (UUID)                                                                                                                                                    | `DownloadTask`                         |
+| `subscribe`                   | —                                                                                                                                                                          | `{ subscribed: true }`, then events    |
 
 | `captureMedia` | `{ url, pageUrl? }` (http/https) | `{ opened: true }`; the app shows Media Capture (`NOT_SUPPORTED` without a UI hook) |
 
@@ -228,5 +228,5 @@ by the host when the app appears or goes away).
 
 Validated with Zod in `apps/extension/src/background/messages.ts`:
 
-- Popup → service worker: `popup.scan`, `popup.download`, `popup.control`, `popup.detectionChanged`, `popup.reconnect`. These are accepted only when `sender.url` is our popup.
+- Popup → service worker: `popup.scan`, `popup.scanAll`, `popup.download`, `popup.downloadAll` (items from several tabs, optional `subfolder`), `popup.settings` (`{ videoOnly, minVideoMB }`, stored in `chrome.storage.local`), `popup.control`, `popup.detectionChanged`, `popup.reconnect`. These are accepted only when `sender.url` is our popup.
 - Content script → service worker: `content.pageMedia` hints only.

@@ -70,4 +70,53 @@ describe("authorize", () => {
     ).toBeNull();
     expect(authorize({ ...download, extra: 1 }, { id: ID, url: POPUP }, ID, POPUP)).toBeNull();
   });
+
+  it("accepts all-tab scans, batch downloads and settings from the popup", () => {
+    const from = { id: ID, url: POPUP };
+    expect(authorize({ type: "popup.scanAll" }, from, ID, POPUP)?.from).toBe("popup");
+    const batch = {
+      type: "popup.downloadAll",
+      items: [{ url: "https://e.com/a.mp4", tabId: 3 }],
+      subfolder: "Lectures",
+    };
+    expect(authorize(batch, from, ID, POPUP)?.from).toBe("popup");
+    expect(
+      authorize(
+        { type: "popup.settings", settings: { videoOnly: true, minVideoMB: 50 } },
+        from,
+        ID,
+        POPUP,
+      )?.from,
+    ).toBe("popup");
+    // Content scripts can't start a batch.
+    expect(
+      authorize(batch, { id: ID, url: "https://e.com/", tab: { id: 3 } }, ID, POPUP),
+    ).toBeNull();
+  });
+
+  it("refuses subfolders that leave the default folder and bad settings", () => {
+    const from = { id: ID, url: POPUP };
+    for (const subfolder of ["../up", "a/b", "..", ""]) {
+      expect(
+        authorize(
+          {
+            type: "popup.downloadAll",
+            items: [{ url: "https://e.com/a.mp4", tabId: 1 }],
+            subfolder,
+          },
+          from,
+          ID,
+          POPUP,
+        ),
+      ).toBeNull();
+    }
+    expect(
+      authorize(
+        { type: "popup.settings", settings: { videoOnly: true, minVideoMB: 0 } },
+        from,
+        ID,
+        POPUP,
+      ),
+    ).toBeNull();
+  });
 });

@@ -1,18 +1,21 @@
-import type { BridgeTask } from "@rdownloader/shared";
+import { subfolderName, type BridgeTask } from "@rdownloader/shared";
 import {
   AlertTriangle,
   Clapperboard,
   Download,
+  Layers,
   Loader2,
   Pause,
   Play,
   RefreshCw,
   Scan,
+  Settings as SettingsIcon,
   X,
 } from "lucide-react";
 import { useState } from "react";
 
 import type { DetectedMedia } from "@/lib/detect";
+import { MIN_VIDEO_MB_LIMIT, defaultBatchFolder, type Settings } from "@/lib/settings";
 
 import { STATUS_TEXT, formatBytes, percent, visibleDownloads, type PopupState } from "./state";
 
@@ -24,6 +27,14 @@ export interface PopupActions {
   /** Opens the current page (or a detected stream) in the app's Media Capture. */
   capture: (url?: string) => Promise<void>;
   reconnect: () => Promise<void>;
+  /** Scans every open tab for media. */
+  scanAll: () => Promise<void>;
+  /** Downloads items from several tabs, into `subfolder` of the default folder if given. */
+  downloadAll: (
+    items: { url: string; filename?: string; tabId: number }[],
+    subfolder?: string,
+  ) => Promise<void>;
+  saveSettings: (settings: Settings) => Promise<void>;
 }
 
 const KIND_LABEL: Record<DetectedMedia["kind"], string> = {
@@ -35,8 +46,11 @@ const KIND_LABEL: Record<DetectedMedia["kind"], string> = {
   stream: "Stream",
 };
 
+type View = "page" | "tabs";
+
 export function Popup({ state, actions }: { state: PopupState | null; actions: PopupActions }) {
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [view, setView] = useState<View>("page");
+  const [showSettings, setShowSettings] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -50,8 +64,8 @@ export function Popup({ state, actions }: { state: PopupState | null; actions: P
     );
   }
 
-  const downloadable = state.media.filter((m) => m.downloadable);
   const connected = state.status === "connected";
+  const canSend = state.status !== "host-missing";
 
   async function run(fn: () => Promise<void>) {
     setBusy(true);
@@ -65,30 +79,33 @@ export function Popup({ state, actions }: { state: PopupState | null; actions: P
     }
   }
 
-  function toggle(url: string) {
-    setSelected((s) => {
-      const next = new Set(s);
-      if (next.has(url)) next.delete(url);
-      else next.add(url);
-      return next;
-    });
-  }
-
-  const chosen = downloadable.filter((m) => selected.has(m.url));
-
   return (
     <Shell>
       <header className="border-line flex items-center justify-between gap-2 border-b px-4 py-3">
         <span className="font-semibold">RDownloader</span>
-        <span
-          role="status"
-          className={`flex items-center gap-1.5 text-xs ${connected ? "text-accent" : "text-muted"}`}
-        >
+        <span className="flex items-center gap-2">
           <span
-            aria-hidden
-            className={`size-2 rounded-full ${connected ? "bg-accent" : "bg-muted"}`}
-          />
-          {STATUS_TEXT[state.status]}
+            role="status"
+            className={`flex items-center gap-1.5 text-xs ${connected ? "text-accent" : "text-muted"}`}
+          >
+            <span
+              aria-hidden
+              className={`size-2 rounded-full ${connected ? "bg-accent" : "bg-muted"}`}
+            />
+            {STATUS_TEXT[state.status]}
+          </span>
+          <button
+            type="button"
+            aria-label="Settings"
+            aria-expanded={showSettings}
+            title="Settings"
+            className={`hover:bg-hover hover:text-fg rounded p-1 ${showSettings ? "text-fg" : "text-muted"}`}
+            onClick={() => {
+              setShowSettings((v) => !v);
+            }}
+          >
+            <SettingsIcon className="size-4" aria-hidden />
+          </button>
         </span>
       </header>
 
@@ -111,6 +128,75 @@ export function Popup({ state, actions }: { state: PopupState | null; actions: P
         </Notice>
       ) : null}
 
+      {showSettings ? (
+        <SettingsPanel
+          settings={state.settings}
+          detection={state.detection}
+          save={(next) => run(() => actions.saveSettings(next))}
+        />
+      ) : null}
+
+      <div role="tablist" aria-label="Media source" className="flex gap-1 px-4 pt-3">
+        <ViewTab
+          selected={view === "page"}
+          onClick={() => {
+            setView("page");
+          }}
+        >
+          This page
+        </ViewTab>
+        <ViewTab
+          selected={view === "tabs"}
+          onClick={() => {
+            setView("tabs");
+            if (state.detection) void run(actions.scanAll);
+          }}
+        >
+          <Layers className="size-3.5" aria-hidden /> All tabs
+        </ViewTab>
+      </div>
+
+      {state.settings.videoOnly ? (
+        <p className="px-4 pt-2 text-xs text-muted">
+          Showing videos of {state.settings.minVideoMB} MB or more.
+        </p>
+      ) : null}
+
+      {view === "page" ? (
+        <PageView state={state} actions={actions} busy={busy} canSend={canSend} run={run} />
+      ) : (
+        <TabsView state={state} actions={actions} busy={busy} canSend={canSend} run={run} />
+      )}
+
+      {(error ?? state.lastError) ? (
+        <p role="alert" className="bg-danger/10 text-danger mx-4 mb-2 rounded px-2 py-1.5 text-xs">
+          {error ?? state.lastError}
+        </p>
+      ) : null}
+
+      <Downloads
+        tasks={visibleDownloads(state.downloads)}
+        control={(a, id) => run(() => actions.control(a, id))}
+      />
+    </Shell>
+  );
+}
+
+interface ViewProps {
+  state: PopupState;
+  actions: PopupActions;
+  busy: boolean;
+  canSend: boolean;
+  run: (fn: () => Promise<void>) => Promise<void>;
+}
+
+function PageView({ state, actions, busy, canSend, run }: ViewProps) {
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const downloadable = state.media.filter((m) => m.downloadable);
+  const chosen = downloadable.filter((m) => selected.has(m.url));
+
+  return (
+    <>
       <section aria-labelledby="media-heading" className="space-y-2 px-4 py-3">
         <div className="flex items-center justify-between">
           <h2 id="media-heading" className="text-xs font-medium tracking-wide text-muted uppercase">
@@ -143,66 +229,23 @@ export function Popup({ state, actions }: { state: PopupState | null; actions: P
         {state.media.length === 0 ? (
           <p className="py-2 text-sm text-muted">No media found yet. Try “Scan page”.</p>
         ) : (
-          <ul className="max-h-56 space-y-1 overflow-y-auto">
-            {state.media.map((m) => (
-              <li key={m.url}>
-                <label
-                  className={`flex items-center gap-2 rounded px-1.5 py-1 ${m.downloadable ? "hover:bg-hover" : "opacity-60"}`}
-                >
-                  <input
-                    type="checkbox"
-                    disabled={!m.downloadable}
-                    checked={selected.has(m.url)}
-                    onChange={() => {
-                      toggle(m.url);
-                    }}
-                    aria-label={`Select ${m.filename ?? m.url}`}
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm" title={m.url}>
-                      {m.filename ?? m.url}
-                    </span>
-                    <span className="block text-xs text-muted">
-                      {KIND_LABEL[m.kind]}
-                      {m.sizeBytes !== null ? ` · ${formatBytes(m.sizeBytes)}` : ""}
-                      {m.downloadable ? "" : " · open in the app to choose a format"}
-                    </span>
-                  </span>
-                  {m.downloadable ? null : (
-                    <button
-                      type="button"
-                      className="link shrink-0"
-                      disabled={busy || state.status === "host-missing"}
-                      onClick={() => void run(() => actions.capture(m.url))}
-                    >
-                      Open in app
-                    </button>
-                  )}
-                </label>
-              </li>
-            ))}
-          </ul>
+          <MediaList
+            items={state.media}
+            selected={selected}
+            setSelected={setSelected}
+            busy={busy}
+            canSend={canSend}
+            capture={(url) => run(() => actions.capture(url))}
+          />
         )}
 
         {downloadable.length > 0 ? (
           <div className="flex items-center justify-between gap-2 pt-1">
-            <button
-              type="button"
-              className="link"
-              onClick={() => {
-                setSelected(
-                  chosen.length === downloadable.length
-                    ? new Set()
-                    : new Set(downloadable.map((m) => m.url)),
-                );
-              }}
-            >
-              {chosen.length === downloadable.length ? "Select none" : "Select all"}
-            </button>
+            <SelectAll all={downloadable} selected={selected} setSelected={setSelected} />
             <button
               type="button"
               className="primary"
-              disabled={busy || chosen.length === 0 || state.status === "host-missing"}
+              disabled={busy || chosen.length === 0 || !canSend}
               onClick={() =>
                 void run(async () => {
                   await actions.download(
@@ -229,25 +272,350 @@ export function Popup({ state, actions }: { state: PopupState | null; actions: P
         <button
           type="button"
           className="link"
-          disabled={busy || state.status === "host-missing"}
+          disabled={busy || !canSend}
           onClick={() => void run(() => actions.capture())}
         >
           <Clapperboard className="size-3.5" aria-hidden /> Send this page to RDownloader (choose
           quality, audio, subtitles)
         </button>
       </div>
+    </>
+  );
+}
 
-      {(error ?? state.lastError) ? (
-        <p role="alert" className="bg-danger/10 text-danger mx-4 mb-2 rounded px-2 py-1.5 text-xs">
-          {error ?? state.lastError}
+function TabsView({ state, actions, busy, canSend, run }: ViewProps) {
+  const [selected, setSelected] = useState<Set<string> | null>(null);
+  const [useFolder, setUseFolder] = useState(false);
+  const [folder, setFolder] = useState(() => defaultBatchFolder(new Date()));
+
+  if (!state.detection) {
+    return (
+      <section className="space-y-2 px-4 py-3">
+        <p className="text-sm">
+          To find media in every open tab, RDownloader needs access to all sites.
+        </p>
+        <button
+          type="button"
+          className="primary"
+          disabled={busy}
+          onClick={() =>
+            void run(async () => {
+              await actions.enableDetection();
+              await actions.scanAll();
+            })
+          }
+        >
+          Allow and scan all tabs
+        </button>
+      </section>
+    );
+  }
+
+  const items = state.allTabs.flatMap((g) => g.media.map((m) => ({ ...m, tabId: g.tabId })));
+  const downloadable = items.filter((m) => m.downloadable);
+  // Everything is selected until the user changes the selection.
+  const picked = selected ?? new Set(downloadable.map((m) => m.url));
+  const chosen = downloadable.filter((m) => picked.has(m.url));
+  const folderName = folder.trim();
+  const folderValid = subfolderName.safeParse(folderName).success;
+
+  return (
+    <section aria-labelledby="tabs-heading" className="space-y-2 px-4 py-3">
+      <div className="flex items-center justify-between">
+        <h2 id="tabs-heading" className="text-xs font-medium tracking-wide text-muted uppercase">
+          In {state.allTabs.length} {state.allTabs.length === 1 ? "tab" : "tabs"} (
+          {downloadable.length})
+        </h2>
+        <button
+          type="button"
+          className="link"
+          disabled={busy}
+          onClick={() => void run(actions.scanAll)}
+        >
+          <Scan className="size-3.5" aria-hidden /> Scan all tabs
+        </button>
+      </div>
+
+      {state.allTabs.length === 0 ? (
+        <p className="py-2 text-sm text-muted">No media found in open tabs yet.</p>
+      ) : (
+        <div className="max-h-64 space-y-2 overflow-y-auto">
+          {state.allTabs.map((g) => (
+            <div key={g.tabId} role="group" aria-label={g.title}>
+              <p className="truncate text-xs font-medium text-muted" title={g.title}>
+                {g.title}
+              </p>
+              <MediaList
+                items={g.media}
+                selected={picked}
+                setSelected={(fn) => {
+                  setSelected(fn(picked));
+                }}
+                busy={busy}
+                canSend={canSend}
+                capture={(url) => run(() => actions.capture(url))}
+              />
+            </div>
+          ))}
+        </div>
+      )}
+
+      {downloadable.length > 0 ? (
+        <div className="space-y-2 pt-1">
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={useFolder}
+              onChange={(e) => {
+                setUseFolder(e.target.checked);
+              }}
+            />
+            Save in a new subfolder
+          </label>
+          {useFolder ? (
+            <div className="space-y-1 pl-6">
+              <input
+                type="text"
+                aria-label="Subfolder name"
+                value={folder}
+                maxLength={100}
+                onChange={(e) => {
+                  setFolder(e.target.value);
+                }}
+                className="border-line bg-bg w-full rounded border px-2 py-1 text-sm"
+              />
+              <p className={`text-xs ${folderValid ? "text-muted" : "text-danger"}`}>
+                {folderValid
+                  ? "Created inside your default download folder."
+                  : "Use a plain folder name: no slashes and not starting with a dot."}
+              </p>
+            </div>
+          ) : (
+            <p className="pl-6 text-xs text-muted">Files go to your default download folder.</p>
+          )}
+          <div className="flex items-center justify-between gap-2">
+            <SelectAll
+              all={downloadable}
+              selected={picked}
+              setSelected={(fn) => {
+                setSelected(fn(picked));
+              }}
+            />
+            <button
+              type="button"
+              className="primary"
+              disabled={busy || chosen.length === 0 || !canSend || (useFolder && !folderValid)}
+              onClick={() =>
+                void run(async () => {
+                  await actions.downloadAll(
+                    chosen.map((m) =>
+                      m.filename
+                        ? { url: m.url, filename: m.filename, tabId: m.tabId }
+                        : { url: m.url, tabId: m.tabId },
+                    ),
+                    useFolder ? folderName : undefined,
+                  );
+                  setSelected(new Set());
+                })
+              }
+            >
+              {busy ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden />
+              ) : (
+                <Download className="size-4" aria-hidden />
+              )}
+              Download {chosen.length === downloadable.length ? "all" : "selected"} ({chosen.length}
+              )
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+type SetSelection = (fn: (s: Set<string>) => Set<string>) => void;
+
+function MediaList({
+  items,
+  selected,
+  setSelected,
+  busy,
+  canSend,
+  capture,
+}: {
+  items: DetectedMedia[];
+  selected: Set<string>;
+  setSelected: SetSelection;
+  busy: boolean;
+  canSend: boolean;
+  capture: (url: string) => Promise<void>;
+}) {
+  function toggle(url: string) {
+    setSelected((s) => {
+      const next = new Set(s);
+      if (next.has(url)) next.delete(url);
+      else next.add(url);
+      return next;
+    });
+  }
+  return (
+    <ul className="max-h-56 space-y-1 overflow-y-auto">
+      {items.map((m) => (
+        <li key={m.url}>
+          <label
+            className={`flex items-center gap-2 rounded px-1.5 py-1 ${m.downloadable ? "hover:bg-hover" : "opacity-60"}`}
+          >
+            <input
+              type="checkbox"
+              disabled={!m.downloadable}
+              checked={selected.has(m.url)}
+              onChange={() => {
+                toggle(m.url);
+              }}
+              aria-label={`Select ${m.filename ?? m.url}`}
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm" title={m.url}>
+                {m.filename ?? m.url}
+              </span>
+              <span className="block text-xs text-muted">
+                {KIND_LABEL[m.kind]}
+                {m.sizeBytes !== null ? ` · ${formatBytes(m.sizeBytes)}` : ""}
+                {m.downloadable ? "" : " · open in the app to choose a format"}
+              </span>
+            </span>
+            {m.downloadable ? null : (
+              <button
+                type="button"
+                className="link shrink-0"
+                disabled={busy || !canSend}
+                onClick={() => void capture(m.url)}
+              >
+                Open in app
+              </button>
+            )}
+          </label>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function SelectAll({
+  all,
+  selected,
+  setSelected,
+}: {
+  all: DetectedMedia[];
+  selected: Set<string>;
+  setSelected: SetSelection;
+}) {
+  const allChosen = all.every((m) => selected.has(m.url));
+  return (
+    <button
+      type="button"
+      className="link"
+      onClick={() => {
+        setSelected(() => (allChosen ? new Set() : new Set(all.map((m) => m.url))));
+      }}
+    >
+      {allChosen ? "Select none" : "Select all"}
+    </button>
+  );
+}
+
+function SettingsPanel({
+  settings,
+  detection,
+  save,
+}: {
+  settings: Settings;
+  detection: boolean;
+  save: (next: Settings) => Promise<void>;
+}) {
+  const [size, setSize] = useState(String(settings.minVideoMB));
+  const parsed = Number(size);
+  const sizeValid =
+    Number.isInteger(parsed) &&
+    parsed >= MIN_VIDEO_MB_LIMIT.min &&
+    parsed <= MIN_VIDEO_MB_LIMIT.max;
+
+  function commitSize() {
+    if (sizeValid && parsed !== settings.minVideoMB) {
+      void save({ ...settings, minVideoMB: parsed });
+    }
+  }
+
+  return (
+    <section aria-label="Detection settings" className="border-line space-y-2 border-b px-4 py-3">
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={settings.videoOnly}
+          onChange={(e) => {
+            void save({
+              videoOnly: e.target.checked,
+              minVideoMB: sizeValid ? parsed : settings.minVideoMB,
+            });
+          }}
+        />
+        Only detect videos larger than
+      </label>
+      <div className="flex items-center gap-2 pl-6 text-sm">
+        <input
+          type="number"
+          aria-label="Minimum video size in MB"
+          min={MIN_VIDEO_MB_LIMIT.min}
+          max={MIN_VIDEO_MB_LIMIT.max}
+          step={1}
+          value={size}
+          onChange={(e) => {
+            setSize(e.target.value);
+          }}
+          onBlur={commitSize}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") commitSize();
+          }}
+          className="border-line bg-bg w-24 rounded border px-2 py-1"
+        />
+        MB
+      </div>
+      {!sizeValid ? (
+        <p className="text-danger pl-6 text-xs">
+          Enter a whole number from {MIN_VIDEO_MB_LIMIT.min} to {MIN_VIDEO_MB_LIMIT.max}.
         </p>
       ) : null}
+      {settings.videoOnly ? (
+        <p className="pl-6 text-xs text-muted">
+          {detection
+            ? "Videos whose size can’t be found are hidden. Streams are still shown."
+            : "Turn on automatic detection so RDownloader can check video sizes; until then, videos of unknown size are hidden."}
+        </p>
+      ) : null}
+    </section>
+  );
+}
 
-      <Downloads
-        tasks={visibleDownloads(state.downloads)}
-        control={(a, id) => run(() => actions.control(a, id))}
-      />
-    </Shell>
+function ViewTab({
+  selected,
+  onClick,
+  children,
+}: {
+  selected: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={selected}
+      onClick={onClick}
+      className={`flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium ${selected ? "bg-hover text-fg" : "hover:text-fg text-muted"}`}
+    >
+      {children}
+    </button>
   );
 }
 

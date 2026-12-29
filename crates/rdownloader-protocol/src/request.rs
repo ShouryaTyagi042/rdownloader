@@ -46,6 +46,7 @@ pub struct CaptureMedia {
 /// A download request from the browser. Deliberately narrower than the
 /// app's own request: no destination folder and no arbitrary headers, so a
 /// compromised extension can't choose where files go or inject credentials.
+/// It may only name one plain `subfolder` inside the app's default folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AddDownload {
@@ -60,7 +61,14 @@ pub struct AddDownload {
     pub page_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_paused: Option<bool>,
+    /// Save into this folder inside the default download folder (one plain
+    /// name, created if missing). Absent: the default folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subfolder: Option<String>,
 }
+
+/// Longest `subfolder` name accepted from the extension.
+pub const MAX_SUBFOLDER_CHARS: usize = 100;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -184,6 +192,19 @@ fn validate_add(add: &AddDownload) -> Result<(), InvalidRequest> {
     {
         return Err(invalid("filename must be a plain file name"));
     }
+    if let Some(folder) = &add.subfolder {
+        let name = folder.trim();
+        if name.is_empty()
+            || name.chars().count() > MAX_SUBFOLDER_CHARS
+            || name.contains(['/', '\\'])
+            || name.starts_with('.')
+            || name.chars().any(char::is_control)
+        {
+            return Err(invalid(
+                "subfolder must be one plain folder name of at most 100 characters",
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -282,6 +303,29 @@ mod tests {
         };
         assert_eq!(add.referrer.as_deref(), Some("https://e.com/"));
         assert_eq!(add.start_paused, Some(true));
+    }
+
+    #[test]
+    fn subfolder_must_be_one_plain_name() {
+        let parse = |folder: &str| {
+            let msg = serde_json::json!({ "id": "x", "type": "addDownload",
+                "payload": { "url": "https://e.com/a.mp4", "subfolder": folder } });
+            parse_request(&serde_json::to_vec(&msg).unwrap())
+        };
+        assert!(parse("Tabs 2026-12-29").is_ok());
+        for bad in [
+            "",
+            "  ",
+            "../up",
+            "a/b",
+            "a\\b",
+            "..",
+            ".hidden",
+            "x\u{7}",
+            &"x".repeat(101),
+        ] {
+            assert!(parse(bad).is_err(), "accepted {bad:?}");
+        }
     }
 
     #[test]

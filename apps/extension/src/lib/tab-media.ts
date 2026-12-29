@@ -44,9 +44,24 @@ export function mediaFor(state: TabMedia, tabId: number): readonly DetectedMedia
   return state[String(tabId)] ?? [];
 }
 
-/** Badge text: number of downloadable items, or empty. */
-export function badgeText(state: TabMedia, tabId: number): string {
-  const n = mediaFor(state, tabId).filter((m) => m.downloadable).length;
+/** Badge text: number of downloadable items that pass `keep`, or empty. */
+export function badgeText(
+  state: TabMedia,
+  tabId: number,
+  keep: (m: DetectedMedia) => boolean = () => true,
+): string {
+  const n = mediaFor(state, tabId).filter((m) => m.downloadable && keep(m)).length;
   if (n === 0) return "";
   return n > 99 ? "99+" : String(n);
+}
+
+/** Records a looked-up size on every tab that has this URL. */
+export function setSize(state: TabMedia, url: string, sizeBytes: number): TabMedia {
+  let next: Record<string, readonly DetectedMedia[]> | null = null;
+  for (const [key, items] of Object.entries(state)) {
+    if (!items.some((m) => m.url === url && m.sizeBytes === null)) continue;
+    next ??= { ...state };
+    next[key] = items.map((m) => (m.url === url && m.sizeBytes === null ? { ...m, sizeBytes } : m));
+  }
+  return next ?? state;
 }

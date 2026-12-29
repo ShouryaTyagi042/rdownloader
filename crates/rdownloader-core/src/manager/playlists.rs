@@ -217,6 +217,18 @@ impl DownloadManager {
         Ok(destination)
     }
 
+    /// A folder named `name` inside the default download folder, created if
+    /// missing. Used for batches the browser extension sends together.
+    pub async fn default_subfolder(&self, name: &str) -> Result<PathBuf> {
+        let folder = sanitize_component(name);
+        if folder.is_empty() {
+            return Err(CoreError::Validation(
+                crate::validation::ValidationError::Destination(name.to_owned()),
+            ));
+        }
+        self.batch_destination(None, true, &folder).await
+    }
+
     /// Why an entry shouldn't be queued again, if any.
     async fn skip_reason(
         &self,

@@ -28,7 +28,7 @@ extension service worker ─connectNative (framed JSON)─► rdownloader-host �
    - commands: `ping`, `addDownload`, `listDownloads`, `pause`, `resume`, `cancel`, `subscribe`;
    - unknown fields are rejected at every level;
    - ids are bounded; messages are capped at 64 KB and socket lines at 512 KB;
-   - `addDownload` accepts **no destination folder and no headers**, only `url`, `filename`, `referrer` (sent as `Referer`), `pageUrl` and `startPaused`. A compromised extension can't choose where files go or inject credentials.
+   - `addDownload` accepts **no destination folder and no headers**, only `url`, `filename`, `referrer` (sent as `Referer`), `pageUrl`, `startPaused` and `subfolder`. A compromised extension can't choose where files go or inject credentials. `subfolder` (added for all-tabs batches) is one plain folder name, created inside the app's default download folder; separators, a leading dot and control characters are refused on both sides, so it can't leave that folder.
 5. **Origin check.** The host checks Chrome's caller origin argument against the dev extension ID, which is fixed by the manifest `key`, plus any IDs in `RDOWNLOADER_ALLOWED_ORIGINS`. This duplicates the manifest's `allowed_origins` as defence in depth.
 6. **Extension-internal trust.**
    - The manifest has no `externally_connectable`, so web pages can't message the extension.

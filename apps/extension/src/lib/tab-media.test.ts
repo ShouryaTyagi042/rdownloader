@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { fromPage, fromResponse, type DetectedMedia } from "./detect";
-import { MAX_PER_TAB, addMedia, badgeText, clearTab, mediaFor } from "./tab-media";
+import { MAX_PER_TAB, addMedia, badgeText, clearTab, mediaFor, setSize } from "./tab-media";
 
 function page(url: string): DetectedMedia {
   const m = fromPage(url);
@@ -54,5 +54,20 @@ describe("tab media", () => {
     expect(mediaFor(s, 1)).toHaveLength(MAX_PER_TAB);
     expect(badgeText(s, 1)).toBe("99+");
     expect(mediaFor(clearTab(s, 1), 1)).toHaveLength(0);
+  });
+
+  it("records a looked-up size on every tab with that URL", () => {
+    let s = addMedia({}, 1, [page("https://e.com/a.mp4"), page("https://e.com/b.mp4")]);
+    s = addMedia(s, 2, [page("https://e.com/a.mp4")]);
+    const next = setSize(s, "https://e.com/a.mp4", 99);
+    expect(mediaFor(next, 1)[0]?.sizeBytes).toBe(99);
+    expect(mediaFor(next, 1)[1]?.sizeBytes).toBeNull();
+    expect(mediaFor(next, 2)[0]?.sizeBytes).toBe(99);
+    expect(setSize(next, "https://e.com/missing.mp4", 1)).toBe(next);
+  });
+
+  it("counts only items that pass the filter on the badge", () => {
+    const s = addMedia({}, 1, [page("https://e.com/a.mp4"), page("https://e.com/b.zip")]);
+    expect(badgeText(s, 1, (m) => m.kind === "video")).toBe("1");
   });
 });

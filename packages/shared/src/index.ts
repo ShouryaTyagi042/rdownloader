@@ -64,6 +64,7 @@ export { EVENTS } from "./domain/events";
 
 export {
   addDownloadPayloadSchema,
+  subfolderName,
   bridgeTaskSchema,
   hostEventSchemas,
   hostMessageSchema,

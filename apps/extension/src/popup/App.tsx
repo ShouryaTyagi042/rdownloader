@@ -67,6 +67,24 @@ export function App() {
     reconnect: async () => {
       await send({ type: "popup.reconnect" });
     },
+    scanAll: async () => {
+      await send({ type: "popup.scanAll" });
+    },
+    downloadAll: async (items, subfolder) => {
+      const results = (await send({
+        type: "popup.downloadAll",
+        items,
+        ...(subfolder ? { subfolder } : {}),
+      })) as { ok: boolean; error?: string }[];
+      const failed = results.filter((r) => !r.ok);
+      if (failed.length > 0)
+        throw new Error(
+          `${String(failed.length)} of ${String(results.length)} couldn't be sent: ${failed[0]?.error ?? "unknown error"}`,
+        );
+    },
+    saveSettings: async (settings) => {
+      await send({ type: "popup.settings", settings });
+    },
   };
 
   return <Popup state={state} actions={actions} />;

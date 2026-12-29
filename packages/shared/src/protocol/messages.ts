@@ -18,12 +18,26 @@ const uuid = z
   .string()
   .regex(/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/);
 
+/** One plain folder name inside the app's default download folder. */
+export const subfolderName = z.string().refine((n) => {
+  const t = n.trim();
+  return (
+    t.length > 0 &&
+    // Counted in code points, like the host's `chars().count()`.
+    Array.from(t).length <= 100 &&
+    !/[/\\]/.test(t) &&
+    !t.startsWith(".") &&
+    !/\p{Cc}/u.test(t)
+  );
+}, "one plain folder name of at most 100 characters");
+
 export const addDownloadPayloadSchema = z.strictObject({
   url: httpUrl,
   filename: fileName.optional(),
   referrer: httpUrl.optional(),
   pageUrl: httpUrl.optional(),
   startPaused: z.boolean().optional(),
+  subfolder: subfolderName.optional(),
 });
 export type AddDownloadPayload = z.infer<typeof addDownloadPayloadSchema>;
 
