@@ -420,3 +420,104 @@ describe("Downloads screen: slow mode and source pages", () => {
     expect(screen.queryByRole("button", { name: "open the source page" })).not.toBeInTheDocument();
   });
 });
+
+describe("Downloads screen: multiple selection and folders", () => {
+  const tasks = [
+    makeTask({
+      id: "a",
+      filename: "lesson-1.mp4",
+      status: "failed",
+      error: { code: "x", message: "expired" },
+      pageUrl: "https://example.com/watch/1",
+      destinationDir: "/Users/me/Downloads/Sample course",
+    }),
+    makeTask({
+      id: "b",
+      filename: "lesson-2.mp4",
+      status: "paused",
+      byUser: true,
+      note: null,
+      pageUrl: "https://example.com/watch/2",
+      destinationDir: "/Users/me/Downloads/Sample course",
+    }),
+    makeTask({ id: "c", filename: "other.zip", status: "queued" }),
+  ];
+
+  it("opens and copies the source pages of every selected download", async () => {
+    const user = userEvent.setup();
+    installBackend({ tasks });
+    await renderLoaded();
+    await screen.findByText("lesson-1.mp4");
+
+    await user.click(screen.getByRole("checkbox", { name: "Select lesson-1.mp4" }));
+    await user.click(screen.getByRole("checkbox", { name: "Select lesson-2.mp4" }));
+    const bar = within(screen.getByRole("toolbar", { name: "Selected downloads" }));
+    expect(bar.getByText("2 selected")).toBeInTheDocument();
+
+    await user.click(bar.getByRole("button", { name: "Open source pages" }));
+    // In list order: the paused one sits in Queued, above Failed.
+    expect(openSourcePage).toHaveBeenNthCalledWith(1, "b");
+    expect(openSourcePage).toHaveBeenNthCalledWith(2, "a");
+
+    await user.click(bar.getByRole("button", { name: "Copy" }));
+    await user.click(await screen.findByRole("menuitem", { name: /Copy source page links/ }));
+    expect(await navigator.clipboard.readText()).toBe(
+      "https://example.com/watch/2\nhttps://example.com/watch/1",
+    );
+    expect(bar.getByRole("status")).toHaveTextContent("Copied 2 source page links.");
+  });
+
+  it("runs an action only on the selected downloads it applies to", async () => {
+    const user = userEvent.setup();
+    installBackend({ tasks });
+    vi.mocked(retryDownload).mockResolvedValue(tasks[0] ?? makeTask());
+    await renderLoaded();
+    await screen.findByText("lesson-1.mp4");
+
+    await user.click(screen.getByRole("checkbox", { name: "Select all shown downloads" }));
+    const bar = within(screen.getByRole("toolbar"));
+    expect(bar.getByText("3 selected")).toBeInTheDocument();
+    await user.click(bar.getByRole("button", { name: /Retry/ }));
+
+    expect(retryDownload).toHaveBeenCalledOnce();
+    expect(retryDownload).toHaveBeenCalledWith("a");
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
+  });
+
+  it("selects a range with Shift-click and everything shown with ⌘A", async () => {
+    const user = userEvent.setup();
+    installBackend({ tasks });
+    await renderLoaded();
+    await screen.findByText("lesson-1.mp4");
+
+    await user.click(screen.getByRole("checkbox", { name: "Select lesson-2.mp4" }));
+    await user.keyboard("{Shift>}");
+    await user.click(screen.getByRole("checkbox", { name: "Select other.zip" }));
+    await user.keyboard("{/Shift}");
+    expect(within(screen.getByRole("toolbar")).getByText("2 selected")).toBeInTheDocument();
+
+    await user.keyboard("{Meta>}a{/Meta}");
+    expect(within(screen.getByRole("toolbar")).getByText("3 selected")).toBeInTheDocument();
+  });
+
+  it("narrows to a subfolder and selects everything in it", async () => {
+    const user = userEvent.setup();
+    installBackend({ tasks });
+    await renderLoaded();
+    await screen.findByText("lesson-1.mp4");
+
+    await user.click(screen.getByRole("button", { name: "Folder: all folders" }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Select all in Downloads/Sample course" }),
+    );
+
+    expect(screen.queryByText("other.zip")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Folder: Downloads/Sample course" }),
+    ).toBeInTheDocument();
+    expect(within(screen.getByRole("toolbar")).getByText("2 selected")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Select lesson-1.mp4" })).toBeChecked();
+  });
+});

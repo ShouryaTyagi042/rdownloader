@@ -150,9 +150,10 @@ export function sections(
   collection: DownloadCollection,
   filter: DownloadFilter,
   query: string,
+  folder: string | null = null,
 ): DownloadSection[] {
   const visible = tasksOf(collection).filter(
-    (t) => matchesFilter(t, filter) && matchesSearch(t, query),
+    (t) => matchesFilter(t, filter) && matchesSearch(t, query) && matchesFolder(t, folder),
   );
   return GROUP_ORDER.map((group) => {
     const tasks = visible.filter((t) => groupOf(t) === group);
@@ -171,6 +172,62 @@ export function filterCounts(collection: DownloadCollection): Record<DownloadFil
     completed: count("completed"),
     failed: count("failed"),
   };
+}
+
+// ── folders ────────────────────────────────────────────────────────────────
+
+/** Path parts, ignoring the separator style and trailing separators. */
+function pathParts(path: string): string[] {
+  return path.split(/[\\/]+/).filter(Boolean);
+}
+
+/** Folder key: the destination with separators normalised. */
+export function folderOf(task: DownloadTask): string {
+  const leading = /^[\\/]/.test(task.destinationDir) ? "/" : "";
+  return leading + pathParts(task.destinationDir).join("/");
+}
+
+/** `null` means every folder. */
+export function matchesFolder(task: DownloadTask, folder: string | null): boolean {
+  return folder === null || folderOf(task) === folder;
+}
+
+export interface FolderEntry {
+  /** Key passed back to `sections` and `matchesFolder`. */
+  path: string;
+  /** Path below the folder every download shares, or that folder's own name. */
+  label: string;
+  count: number;
+}
+
+/** Each destination folder in use, labelled relative to their common parent. */
+export function folders(collection: DownloadCollection): FolderEntry[] {
+  const counts = new Map<string, number>();
+  for (const task of tasksOf(collection)) {
+    const key = folderOf(task);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const keys = [...counts.keys()];
+  const split = keys.map(pathParts);
+  let common = 0;
+  if (split.length > 1) {
+    const first = split[0] ?? [];
+    while (
+      common < first.length &&
+      split.every((parts) => parts.length > common && parts[common] === first[common])
+    ) {
+      common++;
+    }
+  }
+  // Keep the shared folder's own name so the top folder still has a label.
+  const start = Math.max(0, common - 1);
+  return keys
+    .map((path, i) => {
+      const parts = split[i] ?? [];
+      const label = parts.slice(start).join("/") || path || "/";
+      return { path, label, count: counts.get(path) ?? 0 };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label));
 }
 
 // ── actions ────────────────────────────────────────────────────────────────
@@ -249,4 +306,46 @@ export function queueSummary(collection: DownloadCollection): QueueSummary {
     waiting: tasks.filter((t) => t.status === "queued").length,
     paused: tasks.filter((t) => t.status === "paused").length,
   };
+}
+
+// ── multiple selection ─────────────────────────────────────────────────────
+
+/** Actions offered for a selection, in toolbar order. */
+export const BULK_ACTIONS = [
+  "openPage",
+  "resume",
+  "pause",
+  "retry",
+  "moveTop",
+  "cancel",
+  "remove",
+] as const satisfies readonly DownloadAction[];
+
+export type BulkAction = (typeof BULK_ACTIONS)[number];
+
+/** The selected downloads the action applies to, given their current states. */
+export function bulkTargets(
+  tasks: readonly DownloadTask[],
+  action: DownloadAction,
+): DownloadTask[] {
+  return tasks.filter((t) => availableActions(t).includes(action));
+}
+
+export type CopyKind = "url" | "pageUrl";
+
+/** One link per line, without duplicates, for the clipboard. */
+export function linksOf(tasks: readonly DownloadTask[], kind: CopyKind): string[] {
+  const links = tasks.flatMap((t) => {
+    const link = kind === "url" ? t.url : t.pageUrl;
+    return link ? [link] : [];
+  });
+  return [...new Set(links)];
+}
+
+/** Ids from `from` to `to` inclusive in display order, for Shift-click. */
+export function rangeBetween(order: readonly string[], from: string, to: string): string[] {
+  const a = order.indexOf(from);
+  const b = order.indexOf(to);
+  if (a === -1 || b === -1) return [to];
+  return order.slice(Math.min(a, b), Math.max(a, b) + 1);
 }

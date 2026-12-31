@@ -1,9 +1,29 @@
-import { AlertCircle, Download, Loader2, Pause, Play, Plus, Search, SearchX } from "lucide-react";
+import {
+  AlertCircle,
+  Check,
+  ChevronDown,
+  Download,
+  Folder,
+  Loader2,
+  Pause,
+  Play,
+  Plus,
+  Search,
+  SearchX,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { EmptyState } from "@/components/EmptyState";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { formatSpeed } from "@/lib/format";
 import { toIpcError } from "@/lib/ipc/commands";
 import { cn } from "@/lib/utils";
@@ -13,14 +33,18 @@ import { AddDownloadDialog } from "./AddDownloadDialog";
 import { AutomationBanner } from "./AutomationBanner";
 import { DownloadRow } from "./DownloadRow";
 import { EngineBanner } from "./EngineBanner";
+import { SelectionBar } from "./SelectionBar";
 import { SlowModeControl } from "./SlowModeControl";
 import {
   FILTERS,
   GROUP_LABEL,
   filterCounts,
+  folders,
   queueSummary,
+  rangeBetween,
   sections,
   type DownloadFilter,
+  type FolderEntry,
 } from "./model";
 
 export function DownloadsScreen() {
@@ -36,16 +60,77 @@ export function DownloadsScreen() {
   const [adding, setAdding] = useState(false);
   const [filter, setFilter] = useState<DownloadFilter>("all");
   const [query, setQuery] = useState("");
+  const [folderChoice, setFolder] = useState<string | null>(null);
+  const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
+  const anchorRef = useRef<string | null>(null);
   const [bulk, setBulk] = useState<"pause" | "resume" | null>(null);
   const [bulkError, setBulkError] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  // ⌘N adds a download, ⌘F focuses search (Ctrl on Windows/Linux).
+  const summary = queueSummary(downloads);
+  const counts = filterCounts(downloads);
+  const folderList = folders(downloads);
+  // Forget a folder once nothing is downloading to it any more.
+  const folder = folderList.some((f) => f.path === folderChoice) ? folderChoice : null;
+  const visible = sections(downloads, filter, query, folder);
+  const visibleIds = visible.flatMap((s) => s.tasks.map((t) => t.id));
+  // Bulk actions apply to what is selected and on screen, nothing hidden.
+  const selectedTasks = visible.flatMap((s) => s.tasks.filter((t) => selection.has(t.id)));
+  const canPauseAll = summary.downloading + summary.waiting > 0;
+  const canResumeAll = summary.paused > 0;
+
+  function setSelected(ids: readonly string[], on: boolean) {
+    setSelection((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }
+
+  function toggle(id: string, range: boolean) {
+    const anchor = anchorRef.current;
+    const on = !selection.has(id);
+    if (range && anchor !== null) {
+      setSelected(rangeBetween(visibleIds, anchor, id), selection.has(anchor));
+    } else {
+      setSelected([id], on);
+    }
+    anchorRef.current = id;
+  }
+
+  function clearSelection() {
+    setSelection(new Set());
+    anchorRef.current = null;
+  }
+
+  const allShownSelected = visibleIds.length > 0 && selectedTasks.length === visibleIds.length;
+  const visibleKey = visibleIds.join("\n");
+
+  // ⌘N adds a download, ⌘F focuses search, ⌘A selects every shown download and
+  // Escape clears the selection (Ctrl on Windows/Linux).
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      const typing =
+        target instanceof HTMLInputElement && target.type !== "checkbox"
+          ? true
+          : target instanceof HTMLTextAreaElement || target?.isContentEditable === true;
+      const inDialog = target?.closest('[role="dialog"], [role="menu"]') != null;
+      if (event.key === "Escape" && !typing && !inDialog) {
+        setSelection(new Set());
+        anchorRef.current = null;
+        return;
+      }
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
       const key = event.key.toLowerCase();
-      if (key === "n") {
+      if (key === "a" && !typing && !inDialog) {
+        event.preventDefault();
+        const ids = visibleKey === "" ? [] : visibleKey.split("\n");
+        setSelection((prev) => new Set([...prev, ...ids]));
+      } else if (key === "n") {
         event.preventDefault();
         setAdding(true);
       } else if (key === "f") {
@@ -58,13 +143,7 @@ export function DownloadsScreen() {
     return () => {
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, []);
-
-  const summary = queueSummary(downloads);
-  const counts = filterCounts(downloads);
-  const visible = sections(downloads, filter, query);
-  const canPauseAll = summary.downloading + summary.waiting > 0;
-  const canResumeAll = summary.paused > 0;
+  }, [visibleKey]);
 
   async function runBulk(kind: "pause" | "resume") {
     setBulk(kind);
@@ -153,6 +232,17 @@ export function DownloadsScreen() {
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-3 px-8 pb-3">
+            <Checkbox
+              aria-label="Select all shown downloads"
+              title="Select all shown (⌘A)"
+              disabled={visibleIds.length === 0}
+              checked={allShownSelected}
+              indeterminate={selectedTasks.length > 0 && !allShownSelected}
+              onChange={() => {
+                if (allShownSelected) clearSelection();
+                else setSelected(visibleIds, true);
+              }}
+            />
             <div role="tablist" aria-label="Filter downloads" className="flex gap-1">
               {FILTERS.map((f) => (
                 <button
@@ -174,6 +264,23 @@ export function DownloadsScreen() {
                 </button>
               ))}
             </div>
+            {folderList.length > 1 ? (
+              <FolderMenu
+                folders={folderList}
+                folder={folder}
+                onChange={setFolder}
+                onSelectFolder={(path) => {
+                  setFolder(path);
+                  setSelection(
+                    new Set(
+                      sections(downloads, filter, query, path).flatMap((s) =>
+                        s.tasks.map((t) => t.id),
+                      ),
+                    ),
+                  );
+                }}
+              />
+            ) : null}
             <label className="relative ml-auto">
               <span className="sr-only">Search downloads</span>
               <Search
@@ -197,6 +304,10 @@ export function DownloadsScreen() {
             </label>
           </div>
 
+          {selectedTasks.length > 0 ? (
+            <SelectionBar selected={selectedTasks} onAction={run} onClear={clearSelection} />
+          ) : null}
+
           {visible.length === 0 ? (
             <EmptyState
               icon={SearchX}
@@ -213,13 +324,21 @@ export function DownloadsScreen() {
                   aria-label={GROUP_LABEL[section.group]}
                   className="mb-4"
                 >
-                  <h2 className="px-8 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                    {GROUP_LABEL[section.group]}{" "}
-                    <span className="tabular-nums">({section.tasks.length})</span>
-                  </h2>
+                  <SectionHeading
+                    label={GROUP_LABEL[section.group]}
+                    ids={section.tasks.map((t) => t.id)}
+                    selection={selection}
+                    onSelect={setSelected}
+                  />
                   <ul>
                     {section.tasks.map((task) => (
-                      <DownloadRow key={task.id} task={task} onAction={run} />
+                      <DownloadRow
+                        key={task.id}
+                        task={task}
+                        onAction={run}
+                        selected={selection.has(task.id)}
+                        onToggleSelect={toggle}
+                      />
                     ))}
                   </ul>
                 </section>
@@ -229,6 +348,105 @@ export function DownloadsScreen() {
         </>
       )}
     </>
+  );
+}
+
+function SectionHeading({
+  label,
+  ids,
+  selection,
+  onSelect,
+}: {
+  label: string;
+  ids: readonly string[];
+  selection: ReadonlySet<string>;
+  onSelect: (ids: readonly string[], on: boolean) => void;
+}) {
+  const picked = ids.filter((id) => selection.has(id)).length;
+  const all = picked === ids.length;
+  return (
+    <h2 className="flex items-center gap-4 px-8 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+      <Checkbox
+        aria-label={`Select all ${label.toLowerCase()}`}
+        checked={all}
+        indeterminate={picked > 0 && !all}
+        onChange={() => {
+          onSelect(ids, !all);
+        }}
+      />
+      <span>
+        {label} <span className="tabular-nums">({ids.length})</span>
+      </span>
+    </h2>
+  );
+}
+
+/** Narrows the list to one destination folder, or selects everything in it. */
+function FolderMenu({
+  folders: entries,
+  folder,
+  onChange,
+  onSelectFolder,
+}: {
+  folders: readonly FolderEntry[];
+  folder: string | null;
+  onChange: (folder: string | null) => void;
+  onSelectFolder: (folder: string) => void;
+}) {
+  const current = entries.find((f) => f.path === folder);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant={current ? "outline" : "ghost"}
+          size="sm"
+          className="h-7 max-w-64 px-2.5 text-xs"
+          aria-label={current ? `Folder: ${current.label}` : "Folder: all folders"}
+          title={current?.path}
+        >
+          <Folder />
+          <span className="truncate">{current ? current.label : "All folders"}</span>
+          <ChevronDown />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="max-w-96">
+        <DropdownMenuItem
+          onSelect={() => {
+            onChange(null);
+          }}
+        >
+          {folder === null ? <Check /> : <span className="size-4" />}
+          All folders
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {entries.map((f) => (
+          <div key={f.path} className="group/folder flex items-center">
+            <DropdownMenuItem
+              className="min-w-0 flex-1"
+              title={f.path}
+              onSelect={() => {
+                onChange(f.path);
+              }}
+            >
+              {folder === f.path ? <Check /> : <span className="size-4" />}
+              <span className="truncate">{f.label}</span>
+              <span className="ml-auto pl-3 text-xs text-muted-foreground tabular-nums">
+                {f.count}
+              </span>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className="shrink-0 text-xs text-muted-foreground"
+              aria-label={`Select all in ${f.label}`}
+              onSelect={() => {
+                onSelectFolder(f.path);
+              }}
+            >
+              Select all
+            </DropdownMenuItem>
+          </div>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

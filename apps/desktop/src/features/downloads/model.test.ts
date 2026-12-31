@@ -5,14 +5,18 @@ import {
   EMPTY_COLLECTION,
   applyProgress,
   availableActions,
+  bulkTargets,
   displayName,
   filterCounts,
+  folders,
   fromList,
   groupOf,
+  linksOf,
   matchesSearch,
   menuActions,
   primaryActions,
   queueSummary,
+  rangeBetween,
   remove,
   sections,
   upsert,
@@ -160,5 +164,73 @@ describe("groups, filters and search", () => {
     expect(next.order).not.toContain("f");
     expect(next.byId.f).toBeUndefined();
     expect(remove(next, "missing")).toBe(next);
+  });
+});
+
+describe("folders", () => {
+  it("labels folders relative to the folder they share", () => {
+    const list = folders(
+      fromList([
+        task({ id: "a", destinationDir: "/home/me/Downloads" }),
+        task({ id: "b", destinationDir: "/home/me/Downloads/Sample course/" }),
+        task({ id: "c", destinationDir: "/home/me/Downloads/Sample course" }),
+      ]),
+    );
+    expect(list).toEqual([
+      { path: "/home/me/Downloads", label: "Downloads", count: 1 },
+      {
+        path: "/home/me/Downloads/Sample course",
+        label: "Downloads/Sample course",
+        count: 2,
+      },
+    ]);
+  });
+
+  it("filters sections to one folder", () => {
+    const c = fromList([
+      task({ id: "a", destinationDir: "/dl" }),
+      task({ id: "b", destinationDir: "/dl/sub" }),
+    ]);
+    expect(sections(c, "all", "", "/dl/sub").flatMap((s) => s.tasks.map((t) => t.id))).toEqual([
+      "b",
+    ]);
+    expect(sections(c, "all", "", null).flatMap((s) => s.tasks)).toHaveLength(2);
+  });
+});
+
+describe("multiple selection", () => {
+  const tasks = [
+    task({
+      id: "a",
+      status: "downloading",
+      speedBps: 1,
+      connections: 1,
+      pageUrl: "https://example.com/p/1",
+    }),
+    task({
+      id: "b",
+      status: "paused",
+      byUser: true,
+      note: null,
+      pageUrl: "https://example.com/p/1",
+    }),
+    task({ id: "c", status: "completed", completedAt: "2026-12-28T00:00:00Z" }),
+  ];
+
+  it("applies an action only where the state allows it", () => {
+    expect(bulkTargets(tasks, "pause").map((t) => t.id)).toEqual(["a"]);
+    expect(bulkTargets(tasks, "resume").map((t) => t.id)).toEqual(["b"]);
+    expect(bulkTargets(tasks, "openPage").map((t) => t.id)).toEqual(["a", "b"]);
+    expect(bulkTargets(tasks, "remove").map((t) => t.id)).toEqual(["c"]);
+  });
+
+  it("collects links without duplicates", () => {
+    expect(linksOf(tasks, "pageUrl")).toEqual(["https://example.com/p/1"]);
+    expect(linksOf(tasks, "url")).toEqual(["https://example.com/files/report%202024.pdf"]);
+  });
+
+  it("selects a range in either direction", () => {
+    expect(rangeBetween(["a", "b", "c", "d"], "c", "a")).toEqual(["a", "b", "c"]);
+    expect(rangeBetween(["a", "b"], "x", "b")).toEqual(["b"]);
   });
 });

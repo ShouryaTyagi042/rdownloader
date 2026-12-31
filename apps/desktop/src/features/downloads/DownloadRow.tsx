@@ -2,24 +2,17 @@ import type { DownloadTask } from "@rdownloader/shared";
 import {
   AlertCircle,
   ArrowDownToLine,
-  ArrowUpToLine,
   CheckCircle2,
   Copy,
-  ExternalLink,
-  FolderSearch,
-  Globe,
   Loader2,
   MoreHorizontal,
   Pause,
-  Play,
-  RotateCw,
-  Trash2,
   X,
-  type LucideIcon,
 } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -38,20 +31,8 @@ import {
 import { toIpcError } from "@/lib/ipc/commands";
 import { cn } from "@/lib/utils";
 
+import { ACTION_META } from "./action-meta";
 import { displayName, menuActions, primaryActions, type DownloadAction } from "./model";
-
-const ACTION_META: Record<DownloadAction, { label: string; icon: LucideIcon }> = {
-  pause: { label: "Pause", icon: Pause },
-  resume: { label: "Resume", icon: Play },
-  cancel: { label: "Cancel", icon: X },
-  retry: { label: "Retry", icon: RotateCw },
-  open: { label: "Open", icon: ExternalLink },
-  reveal: { label: "Show in Finder", icon: FolderSearch },
-  openPage: { label: "Open source page", icon: Globe },
-  moveTop: { label: "Move to top of queue", icon: ArrowUpToLine },
-  moveBottom: { label: "Move to bottom of queue", icon: ArrowDownToLine },
-  remove: { label: "Remove from list", icon: Trash2 },
-};
 
 const STATUS_LABEL: Record<DownloadTask["status"], string> = {
   queued: "Queued",
@@ -86,9 +67,17 @@ function details(task: DownloadTask): string[] {
 interface DownloadRowProps {
   task: DownloadTask;
   onAction: (action: DownloadAction, id: string) => Promise<void>;
+  selected?: boolean;
+  /** `range` is true when Shift is held, to select everything since the last click. */
+  onToggleSelect?: (id: string, range: boolean) => void;
 }
 
-export function DownloadRow({ task, onAction }: DownloadRowProps) {
+export function DownloadRow({
+  task,
+  onAction,
+  selected = false,
+  onToggleSelect,
+}: DownloadRowProps) {
   const [pending, setPending] = useState<DownloadAction | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const name = displayName(task);
@@ -110,7 +99,24 @@ export function DownloadRow({ task, onAction }: DownloadRowProps) {
   }
 
   return (
-    <li className="group flex items-center gap-4 px-8 py-3 transition-colors hover:bg-accent/30">
+    <li
+      className={cn(
+        "group flex items-center gap-4 px-8 py-3 transition-colors hover:bg-accent/30",
+        selected && "bg-accent/40 hover:bg-accent/50",
+      )}
+    >
+      {onToggleSelect ? (
+        <Checkbox
+          aria-label={`Select ${name}`}
+          checked={selected}
+          onClick={(e) => {
+            onToggleSelect(task.id, e.shiftKey);
+          }}
+          onChange={() => {
+            // Handled in onClick, which knows whether Shift was held.
+          }}
+        />
+      ) : null}
       <StatusIcon task={task} />
       <div className="min-w-0 flex-1 space-y-1.5">
         <div className="flex items-baseline justify-between gap-4">
