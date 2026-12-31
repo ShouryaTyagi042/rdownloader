@@ -23,6 +23,7 @@ import type {
   PlaylistView,
   ProgressEvent,
   SkipReason,
+  SlowMode,
 } from "@rdownloader/shared";
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
@@ -40,6 +41,7 @@ const settings: EngineSettings = {
   resumeOnStartup: true,
   defaultDownloadDir: null,
 };
+let slowMode: SlowMode = { enabled: false, limitBps: 2 * 1024 * 1024 };
 const health: EngineHealth = { state: "running", version: "1.37.0 (e2e fake)" };
 const tasks = new Map<string, DownloadTask>();
 const calls: { cmd: string; args: Args }[] = [];
@@ -361,6 +363,11 @@ function handle(cmd: string, args: Args): unknown {
       return health;
     case "get_engine_settings":
       return settings;
+    case "get_slow_mode":
+      return slowMode;
+    case "set_slow_mode":
+      slowMode = args.slowMode as SlowMode;
+      return slowMode;
     case "update_engine_settings":
       Object.assign(settings, args.settings);
       return settings;

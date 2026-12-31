@@ -329,6 +329,52 @@ async fn pause_and_resume_finish_the_download() {
 }
 
 #[tokio::test]
+async fn a_new_speed_limit_reaches_a_running_download() {
+    let tmp = tempfile::tempdir().unwrap();
+    let clip = make_clip(tmp.path(), 6);
+    let addr = serve(site(clip.clone()), Some(Duration::from_millis(20))).await;
+    let dest = tmp.path().join("out");
+    std::fs::create_dir(&dest).unwrap();
+    let (engine, mut rx) = engine().await;
+
+    let req = request(&engine, &format!("http://{addr}/clip.mp4"), &dest, best());
+    let gid = req.engine_ref.clone();
+    engine.add(req).await.unwrap();
+    wait(&mut rx, task_event(&gid, EngineTaskEvent::Started)).await;
+    let pid_args = || {
+        let out = std::process::Command::new("ps")
+            .args(["-axww", "-o", "args"])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .any(|l| l.contains(&addr.to_string()) && l.contains("--limit-rate 5000000"))
+    };
+    assert!(!pid_args());
+    engine
+        .apply_settings(&EngineSettings {
+            max_overall_download_limit_bps: 5_000_000,
+            ..EngineSettings::default()
+        })
+        .await
+        .unwrap();
+    tokio::time::timeout(TIMEOUT, async {
+        while !pid_args() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("yt-dlp wasn't restarted with the limit");
+    assert_eq!(
+        engine.status(&gid).await.unwrap().state,
+        EngineTaskState::Active
+    );
+    wait(&mut rx, task_event(&gid, EngineTaskEvent::Completed)).await;
+    let path = engine.status(&gid).await.unwrap().file_path.unwrap();
+    assert_eq!(std::fs::read(path).unwrap(), clip);
+}
+
+#[tokio::test]
 async fn missing_yt_dlp_is_reported() {
     let (tx, _rx) = mpsc::unbounded_channel();
     let engine = YtDlpEngine::start(

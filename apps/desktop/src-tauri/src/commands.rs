@@ -10,8 +10,8 @@ use rdownloader_core::download::{
     AddDownloadRequest, DownloadId, DownloadTask, GlobalStats, QueuePosition,
 };
 use rdownloader_core::engine::EngineHealth;
-use rdownloader_core::engine_settings::EngineSettings;
-use rdownloader_core::ipc::{AppInfo, IpcError};
+use rdownloader_core::engine_settings::{EngineSettings, SlowMode};
+use rdownloader_core::ipc::{AppInfo, IpcError, IpcErrorCode};
 use rdownloader_core::library::{
     Category, LibraryItem, LibraryPage, LibraryQuery, LibrarySettings,
 };
@@ -103,6 +103,19 @@ pub async fn update_engine_settings(
     settings: EngineSettings,
 ) -> CommandResult<EngineSettings> {
     Ok(state.manager.update_engine_settings(settings).await?)
+}
+
+#[tauri::command]
+pub async fn get_slow_mode(state: State<'_, AppState>) -> CommandResult<SlowMode> {
+    Ok(state.manager.slow_mode().await?)
+}
+
+#[tauri::command]
+pub async fn set_slow_mode(
+    state: State<'_, AppState>,
+    slow_mode: SlowMode,
+) -> CommandResult<SlowMode> {
+    Ok(state.manager.set_slow_mode(slow_mode).await?)
 }
 
 /// Extracts a playlist URL and stores its entries.
@@ -337,6 +350,26 @@ pub async fn reveal_download<R: Runtime>(
         .map_err(|e| IpcError::internal(format!("could not reveal the file: {e}")))
 }
 
+/// Opens the web page a download came from in the default browser. Takes an
+/// id, never a URL, so the page can only open addresses already recorded
+/// (which are always http or https).
+#[tauri::command]
+pub async fn open_source_page<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    id: DownloadId,
+) -> CommandResult<()> {
+    let Some(page) = state.manager.get(id).await?.page_url else {
+        return Err(IpcError {
+            code: IpcErrorCode::NotFound,
+            ..IpcError::internal("No web page was recorded for this download.")
+        });
+    };
+    app.opener()
+        .open_url(page, None::<&str>)
+        .map_err(|e| IpcError::internal(format!("could not open the page: {e}")))
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -407,11 +440,14 @@ mod tests {
                 pause_download,
                 get_engine_settings,
                 update_engine_settings,
+                get_slow_mode,
+                set_slow_mode,
                 remove_download,
                 pause_all,
                 resume_all,
                 move_download,
                 open_download,
+                open_source_page,
                 extract_media,
                 import_playlist,
                 list_playlists,
@@ -734,6 +770,34 @@ mod tests {
         let dup = invoke(&f.webview, "add_download", url).unwrap_err();
         assert_eq!(dup["code"], "DUPLICATE");
         assert_eq!(dup["duplicate"]["reason"], "inProgress");
+    }
+
+    #[test]
+    fn slow_mode_round_trips_over_ipc() {
+        let f = fixture();
+        let slow = invoke(&f.webview, "get_slow_mode", json!({})).unwrap();
+        assert_eq!(slow["enabled"], false);
+        let on = json!({ "enabled": true, "limitBps": 500_000 });
+        let saved = invoke(&f.webview, "set_slow_mode", json!({ "slowMode": on })).unwrap();
+        assert_eq!(saved, on);
+        assert_eq!(invoke(&f.webview, "get_slow_mode", json!({})).unwrap(), on);
+        let bad = json!({ "enabled": true, "limitBps": 1 });
+        let err = invoke(&f.webview, "set_slow_mode", json!({ "slowMode": bad })).unwrap_err();
+        assert_eq!(err["code"], "VALIDATION");
+    }
+
+    #[test]
+    fn a_download_without_a_page_has_none_to_open() {
+        let f = fixture();
+        let task = invoke(
+            &f.webview,
+            "add_download",
+            json!({ "request": { "url": "https://example.com/a.zip" } }),
+        )
+        .unwrap();
+        assert_eq!(task.get("pageUrl"), None);
+        let err = invoke(&f.webview, "open_source_page", json!({ "id": task["id"] })).unwrap_err();
+        assert_eq!(err["code"], "NOT_FOUND");
     }
 
     #[test]

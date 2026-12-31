@@ -9,12 +9,14 @@ import {
   listDownloads,
   moveDownload,
   openDownload,
+  openSourcePage,
   pauseAll,
   pauseDownload,
   removeDownload,
   resumeAll,
   retryDownload,
   revealDownload,
+  setSlowMode,
 } from "@/lib/ipc/commands";
 import { pickFolder } from "@/lib/ipc/dialog";
 import { installBackend, makeTask } from "@/test/backend";
@@ -371,5 +373,50 @@ describe("Add download dialog", () => {
     await screen.findByRole("dialog");
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("Downloads screen: slow mode and source pages", () => {
+  it("turns slow mode on, changes its limit and turns it off", async () => {
+    const user = userEvent.setup();
+    installBackend();
+    await renderLoaded();
+    const toggle = await screen.findByRole("button", { name: "Slow mode" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByLabelText("Slow mode speed limit")).not.toBeInTheDocument();
+
+    await user.click(toggle);
+    expect(setSlowMode).toHaveBeenLastCalledWith({ enabled: true, limitBps: 2 * 1024 * 1024 });
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+
+    await user.selectOptions(screen.getByLabelText("Slow mode speed limit"), "512 KB/s");
+    expect(setSlowMode).toHaveBeenLastCalledWith({ enabled: true, limitBps: 512 * 1024 });
+    await user.click(toggle);
+    expect(setSlowMode).toHaveBeenLastCalledWith({ enabled: false, limitBps: 512 * 1024 });
+  });
+
+  it("opens the source page of a failed download", async () => {
+    const user = userEvent.setup();
+    installBackend({
+      tasks: [
+        makeTask({
+          status: "failed",
+          error: { code: "aria2:22", message: "status=403" },
+          pageUrl: "https://example.com/videos/1",
+        }),
+      ],
+    });
+    await renderLoaded();
+    await user.click(await screen.findByRole("button", { name: "open the source page" }));
+    expect(openSourcePage).toHaveBeenCalledWith(ID);
+  });
+
+  it("offers no source page when none was recorded", async () => {
+    installBackend({
+      tasks: [makeTask({ status: "failed", error: { code: "x", message: "boom" } })],
+    });
+    await renderLoaded();
+    await screen.findByText("boom");
+    expect(screen.queryByRole("button", { name: "open the source page" })).not.toBeInTheDocument();
   });
 });

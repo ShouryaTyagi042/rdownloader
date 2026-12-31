@@ -1,10 +1,75 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::error::Result as CoreResult;
+use crate::settings::SettingsRepository;
 use crate::validation::ValidationError;
 
 /// Settings key under which [`EngineSettings`] is stored.
 pub const ENGINE_SETTINGS_KEY: &str = "engine.settings";
+
+/// Settings key under which [`SlowMode`] is stored.
+pub const SLOW_MODE_KEY: &str = "engine.slowMode";
+
+/// Lowest and highest slow mode limits: 64 KiB/s and 1 GiB/s.
+const SLOW_LIMIT_BPS: (u32, u32) = (64 * 1024, 1024 * 1024 * 1024);
+
+/// Caps the total download speed while on, so browsing stays responsive.
+/// Kept apart from [`EngineSettings`] so turning it off restores the user's
+/// own limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct SlowMode {
+    pub enabled: bool,
+    /// Bytes per second.
+    pub limit_bps: u32,
+}
+
+impl Default for SlowMode {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            limit_bps: 2 * 1024 * 1024,
+        }
+    }
+}
+
+impl SlowMode {
+    pub fn validate(&self) -> Result<(), ValidationError> {
+        let (min, max) = SLOW_LIMIT_BPS;
+        check_range("limitBps", self.limit_bps, min, max)
+    }
+
+    /// The cap to apply now, if any.
+    #[must_use]
+    pub fn limit(&self) -> Option<u64> {
+        self.enabled.then_some(u64::from(self.limit_bps))
+    }
+}
+
+/// `user` (0 = unlimited) combined with an optional cap: the tightest wins.
+#[must_use]
+pub fn effective_limit(user: u64, cap: Option<u64>) -> u64 {
+    match (user, cap) {
+        (0, Some(c)) => c,
+        (u, Some(c)) => u.min(c),
+        (u, None) => u,
+    }
+}
+
+/// Stored settings with slow mode applied: what engines should start with.
+pub async fn startup_settings(repo: &SettingsRepository) -> CoreResult<EngineSettings> {
+    let settings: EngineSettings = repo.get(ENGINE_SETTINGS_KEY).await?.unwrap_or_default();
+    let slow: SlowMode = repo.get(SLOW_MODE_KEY).await?.unwrap_or_default();
+    Ok(EngineSettings {
+        max_overall_download_limit_bps: effective_limit(
+            settings.max_overall_download_limit_bps,
+            slow.limit(),
+        ),
+        ..settings
+    })
+}
 
 /// User-configurable download engine settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -98,6 +163,29 @@ mod tests {
     #[test]
     fn defaults_are_valid() {
         EngineSettings::default().validate().unwrap();
+    }
+
+    #[test]
+    fn slow_mode_is_off_by_default_and_checks_its_limit() {
+        let slow = SlowMode::default();
+        slow.validate().unwrap();
+        assert_eq!(slow.limit(), None);
+        assert!(
+            SlowMode {
+                limit_bps: 1,
+                ..slow
+            }
+            .validate()
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn the_tightest_limit_wins() {
+        assert_eq!(effective_limit(0, None), 0);
+        assert_eq!(effective_limit(0, Some(5)), 5);
+        assert_eq!(effective_limit(3, Some(5)), 3);
+        assert_eq!(effective_limit(9, Some(5)), 5);
     }
 
     #[test]

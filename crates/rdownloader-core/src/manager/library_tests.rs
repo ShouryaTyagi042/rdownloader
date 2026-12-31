@@ -74,6 +74,7 @@ async fn finish(h: &Harness, url: &str, name: &str, bytes: &[u8]) -> DownloadId 
     let task = h.manager.add(req(url)).await.unwrap();
     let engine_ref = h.engine_ref(task.id).await;
     let file = h.downloads.join(name);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, bytes).unwrap();
     let n = bytes.len() as u64;
     let mut done = snapshot(&engine_ref, EngineTaskState::Complete, n, n);
@@ -272,6 +273,48 @@ async fn new_completions_move_into_their_category_folder() {
     // No folder for documents, and earlier downloads aren't moved.
     assert!(l.h.downloads.join("f.pdf").exists());
     assert!(l.h.downloads.join("earlier.mp4").exists());
+    l.library.shutdown().await;
+}
+
+#[tokio::test]
+async fn organising_keeps_the_subfolder_a_download_was_saved_in() {
+    let l = lib_with(FakeProber::default()).await;
+    l.library.start();
+    // The category folder may itself be inside the download folder.
+    for (folder, name) in [
+        (l.h.downloads.parent().unwrap().join("Videos"), "a.mp4"),
+        (l.h.downloads.join("Videos"), "b.mp4"),
+    ] {
+        l.library
+            .update_settings(LibrarySettings {
+                organize_by_category: true,
+                folders: [(Category::Video, folder.display().to_string())].into(),
+            })
+            .await
+            .unwrap();
+        let batch = format!("Lectures/{name}");
+        let url = format!("https://example.com/{name}");
+        let id = finish(&l.h, &url, &batch, name.as_bytes()).await;
+        settle(&l.library, &[id]).await;
+        let want = folder.join(&batch);
+        assert!(want.exists(), "{}", want.display());
+        let task = l.h.manager.get(id).await.unwrap();
+        assert_eq!(task.file_path.as_deref(), want.to_str());
+
+        // A file already inside the category folder stays where it is.
+        if let Ok(inside) = want.strip_prefix(&l.h.downloads) {
+            let placed = inside.with_file_name("c.mp4");
+            let id = finish(
+                &l.h,
+                "https://example.com/c.mp4",
+                placed.to_str().unwrap(),
+                b"c",
+            )
+            .await;
+            settle(&l.library, &[id]).await;
+            assert!(l.h.downloads.join(&placed).exists());
+        }
+    }
     l.library.shutdown().await;
 }
 

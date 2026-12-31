@@ -58,8 +58,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             dir: paths::bridge_dir(),
             app_version: env!("CARGO_PKG_VERSION").into(),
             // No window here: report capture requests on stdout instead.
-            on_capture: Some(Arc::new(|url: String| {
-                println!("RDOWNLOADER_CAPTURE {url}");
+            on_capture: Some(Arc::new(|capture: rdownloader_protocol::CaptureMedia| {
+                println!("RDOWNLOADER_CAPTURE {}", capture.url);
             })),
         },
         manager.clone(),

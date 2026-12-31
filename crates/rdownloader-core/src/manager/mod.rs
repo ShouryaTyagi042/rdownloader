@@ -30,7 +30,9 @@ use crate::download::{
 use crate::engine::{
     DownloadEngine, EngineAddRequest, EngineError, EngineEvent, EngineHealth, EngineKind,
 };
-use crate::engine_settings::{ENGINE_SETTINGS_KEY, EngineSettings};
+use crate::engine_settings::{
+    ENGINE_SETTINGS_KEY, EngineSettings, SLOW_MODE_KEY, SlowMode, effective_limit,
+};
 use crate::error::{CoreError, Result};
 use crate::media::{ExtractionError, ExtractionErrorKind, MediaExtractionResult, MediaExtractor};
 use crate::repository::{
@@ -62,8 +64,6 @@ pub enum ManagerEvent {
     Automation(Box<crate::automation::AutomationStatus>),
 }
 
-pub use automation::effective_limit;
-
 #[derive(Clone)]
 pub struct DownloadManager {
     inner: Arc<Inner>,
@@ -94,6 +94,8 @@ struct Inner {
     /// Credentials headers, kept in memory only, never persisted.
     secrets: Mutex<HashMap<DownloadId, Vec<HttpHeader>>>,
     ops: tokio::sync::Mutex<()>,
+    /// Serialises changes to the global speed limit.
+    limits: tokio::sync::Mutex<()>,
     shutdown: watch::Sender<bool>,
     background: Mutex<Vec<JoinHandle<()>>>,
     /// Engines that have been ready at least once; distinguishes app
@@ -139,6 +141,7 @@ impl DownloadManager {
                 live: Mutex::new(HashMap::new()),
                 secrets: Mutex::new(HashMap::new()),
                 ops: tokio::sync::Mutex::new(()),
+                limits: tokio::sync::Mutex::new(()),
                 shutdown,
                 background: Mutex::new(Vec::new()),
                 started: Mutex::new(std::collections::HashSet::new()),
@@ -458,17 +461,47 @@ impl DownloadManager {
     /// picks them up when it next starts.
     pub async fn update_engine_settings(&self, settings: EngineSettings) -> Result<EngineSettings> {
         settings.validate()?;
+        let _limits = self.inner.limits.lock().await;
         self.inner
             .settings
             .set(ENGINE_SETTINGS_KEY, &settings)
             .await?;
-        // An active bandwidth schedule still caps the global limit.
+        self.apply_limits(self.scheduled_limit()).await?;
+        Ok(settings)
+    }
+
+    pub async fn slow_mode(&self) -> Result<SlowMode> {
+        Ok(self
+            .inner
+            .settings
+            .get::<SlowMode>(SLOW_MODE_KEY)
+            .await?
+            .unwrap_or_default())
+    }
+
+    /// Saves slow mode and applies it to running downloads at once.
+    pub async fn set_slow_mode(&self, slow: SlowMode) -> Result<SlowMode> {
+        slow.validate()?;
+        let _limits = self.inner.limits.lock().await;
+        self.inner.settings.set(SLOW_MODE_KEY, &slow).await?;
+        let limit = self.apply_limits(self.scheduled_limit()).await?;
+        tracing::info!(enabled = slow.enabled, limit, "slow mode changed");
+        Ok(slow)
+    }
+
+    /// Sends the settings to every engine with the tightest global limit:
+    /// the user's own, slow mode's or the schedule's. Returns that limit.
+    /// Call with `limits` held.
+    async fn apply_limits(&self, schedule: Option<u64>) -> Result<u64> {
+        let settings = self.engine_settings().await?;
+        let slow = self.slow_mode().await?.limit();
+        let limit = effective_limit(
+            effective_limit(settings.max_overall_download_limit_bps, slow),
+            schedule,
+        );
         let applied = EngineSettings {
-            max_overall_download_limit_bps: effective_limit(
-                settings.max_overall_download_limit_bps,
-                self.scheduled_limit(),
-            ),
-            ..settings.clone()
+            max_overall_download_limit_bps: limit,
+            ..settings
         };
         for engine in &self.inner.engines {
             match engine.apply_settings(&applied).await {
@@ -476,7 +509,7 @@ impl DownloadManager {
                 Err(e) => return Err(e.into()),
             }
         }
-        Ok(settings)
+        Ok(limit)
     }
 
     /// Stops background work, saves progress and shuts the engine down so
@@ -506,7 +539,7 @@ impl DownloadManager {
 
     // ── internals ──────────────────────────────────────────────────────────
 
-    async fn default_download_dir(&self) -> Result<PathBuf> {
+    pub(crate) async fn default_download_dir(&self) -> Result<PathBuf> {
         Ok(self
             .engine_settings()
             .await?

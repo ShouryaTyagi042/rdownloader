@@ -21,6 +21,7 @@ import { vi } from "vitest";
 
 import * as commands from "@/lib/ipc/commands";
 import * as events from "@/lib/ipc/events";
+import type { CaptureRequest } from "@/lib/ipc/events";
 import { resetCaptureStore } from "@/stores/capture-store";
 import { resetDownloadsStore } from "@/stores/downloads-store";
 import { resetAutomationStore } from "@/stores/automation-store";
@@ -134,7 +135,7 @@ export interface Backend {
   emitProgress: (event: ProgressEvent) => void;
   emitHealth: (health: EngineHealth) => void;
   emitRemoved: (id: string) => void;
-  emitCapture: (url: string) => void;
+  emitCapture: (url: string, pageUrl?: string) => void;
   emitLibrary: (id: string | null) => void;
   emitAutomation: (status: AutomationStatus) => void;
 }
@@ -147,7 +148,7 @@ export function installBackend(
     progress?: (p: ProgressEvent) => void;
     health?: (h: EngineHealth) => void;
     removed?: (id: string) => void;
-    capture?: (url: string) => void;
+    capture?: (request: CaptureRequest) => void;
     library?: (id: string | null) => void;
     automation?: (status: AutomationStatus) => void;
   } = {};
@@ -217,6 +218,8 @@ export function installBackend(
     databasePath: "/data/rdownloader.db",
     schemaVersion: 2,
   });
+  vi.mocked(commands.getSlowMode).mockResolvedValue({ enabled: false, limitBps: 2 * 1024 * 1024 });
+  vi.mocked(commands.setSlowMode).mockImplementation((slowMode) => Promise.resolve(slowMode));
   vi.mocked(commands.getEngineSettings).mockResolvedValue({
     maxConcurrentDownloads: 3,
     connectionsPerDownload: 8,
@@ -234,7 +237,7 @@ export function installBackend(
     emitProgress: (p) => handlers.progress?.(p),
     emitHealth: (h) => handlers.health?.(h),
     emitRemoved: (id) => handlers.removed?.(id),
-    emitCapture: (url) => handlers.capture?.(url),
+    emitCapture: (url, pageUrl) => handlers.capture?.(pageUrl ? { url, pageUrl } : { url }),
     emitLibrary: (id) => handlers.library?.(id),
     emitAutomation: (status) => handlers.automation?.(status),
   };

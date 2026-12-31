@@ -479,8 +479,9 @@ impl LibraryService {
         Ok(())
     }
 
-    /// The category folder (keeping a playlist's own subfolder) when
-    /// organising is on.
+    /// The category folder when organising is on. A subfolder the file was
+    /// saved in (a playlist's own, or one inside the default download folder)
+    /// is kept inside the category folder.
     async fn target_dir(
         &self,
         src: &ItemSource,
@@ -490,9 +491,18 @@ impl LibraryService {
         let Some(mut dir) = self.settings().await?.folder_for(category) else {
             return Ok(None);
         };
-        if src.origin == Some(DownloadOrigin::Playlist)
-            && let (Some(title), Some(parent)) =
-                (&src.playlist_title, file.parent().and_then(Path::file_name))
+        let Some(current) = file.parent() else {
+            return Ok(Some(dir));
+        };
+        // Already in place, possibly in a subfolder.
+        if current.starts_with(&dir) {
+            return Ok(None);
+        }
+        let default_dir = self.inner.manager.default_download_dir().await?;
+        if let Ok(subfolder) = current.strip_prefix(&default_dir) {
+            dir.push(subfolder);
+        } else if src.origin == Some(DownloadOrigin::Playlist)
+            && let (Some(title), Some(parent)) = (&src.playlist_title, current.file_name())
             && parent.to_string_lossy() == sanitize_component(title)
         {
             dir.push(parent);

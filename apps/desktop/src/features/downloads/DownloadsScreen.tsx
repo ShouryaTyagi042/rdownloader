@@ -13,6 +13,7 @@ import { AddDownloadDialog } from "./AddDownloadDialog";
 import { AutomationBanner } from "./AutomationBanner";
 import { DownloadRow } from "./DownloadRow";
 import { EngineBanner } from "./EngineBanner";
+import { SlowModeControl } from "./SlowModeControl";
 import {
   FILTERS,
   GROUP_LABEL,
@@ -88,6 +89,7 @@ export function DownloadsScreen() {
         )}
         actions={
           <div className="flex items-center gap-2">
+            <SlowModeControl onError={setBulkError} />
             {canResumeAll ? (
               <Button
                 variant="ghost"

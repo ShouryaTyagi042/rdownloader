@@ -79,6 +79,8 @@ export const bridgeTaskSchema = z.looseObject({
   totalBytes: z.number().nullable(),
   speedBps: z.number().optional(),
   error: z.looseObject({ code: z.string(), message: z.string() }).optional(),
+  /** Page the download came from. */
+  pageUrl: z.string().optional(),
 });
 export type BridgeTask = z.infer<typeof bridgeTaskSchema>;
 

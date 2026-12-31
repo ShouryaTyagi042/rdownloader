@@ -180,6 +180,23 @@ describe("Media Capture", () => {
     expect(extractMedia).toHaveBeenCalledWith("https://video.example/watch?v=bbb");
   });
 
+  it("records the page a stream was found on", async () => {
+    const user = userEvent.setup();
+    const backend = installBackend();
+    vi.mocked(extractMedia).mockResolvedValue(VIDEO);
+    vi.mocked(addDownload).mockResolvedValue(makeTask());
+    render(<App />);
+    await screen.findByRole("heading", { level: 1, name: "Downloads" });
+    await act(async () => {
+      backend.emitCapture("https://cdn.example/live.m3u8", "https://example.com/videos/1");
+      await Promise.resolve();
+    });
+    await user.click(await screen.findByRole("button", { name: "Download" }));
+    expect(addDownload).toHaveBeenCalledWith(
+      expect.objectContaining({ pageUrl: "https://example.com/videos/1" }),
+    );
+  });
+
   it("warns when yt-dlp is missing", async () => {
     installBackend();
     vi.mocked(getMediaHealth).mockResolvedValue({

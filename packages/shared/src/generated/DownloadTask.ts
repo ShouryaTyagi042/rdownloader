@@ -25,7 +25,11 @@ priority: number,
 /**
  * The download rule that shaped it (folder, speed limit…), if any.
  */
-ruleName?: string, } & ({ "status": "queued" } | { "status": "extracting" } | { "status": "downloading", speedBps: number, connections: number, } | { "status": "processing" } | { "status": "completed", completedAt: string, } | { "status": "paused", 
+ruleName?: string, 
+/**
+ * Web page the download came from, to get a fresh link if it fails.
+ */
+pageUrl?: string, } & ({ "status": "queued" } | { "status": "extracting" } | { "status": "downloading", speedBps: number, connections: number, } | { "status": "processing" } | { "status": "completed", completedAt: string, } | { "status": "paused", 
 /**
  * False when the app paused it (e.g. after a restart it could not
  * safely resume).

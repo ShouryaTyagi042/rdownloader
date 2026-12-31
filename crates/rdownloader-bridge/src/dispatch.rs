@@ -3,7 +3,7 @@
 use rdownloader_core::download::{AddDownloadRequest, DownloadId, DownloadOrigin, HttpHeader};
 use rdownloader_core::ipc::IpcError;
 use rdownloader_core::{DownloadManager, ManagerEvent};
-use rdownloader_protocol::{Command, ErrorBody, Reply, error_codes};
+use rdownloader_protocol::{CaptureMedia, Command, ErrorBody, Reply, error_codes};
 use serde_json::{Value, json};
 
 /// Most downloads returned by `listDownloads` (keeps replies well under
@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 pub const LIST_LIMIT: usize = 50;
 
 /// Called when the extension asks to open a page in Media Capture.
-pub type CaptureHook = std::sync::Arc<dyn Fn(String) + Send + Sync>;
+pub type CaptureHook = std::sync::Arc<dyn Fn(CaptureMedia) + Send + Sync>;
 
 /// Runs one command. `Subscribe` is handled by the connection, not here.
 pub async fn dispatch(
@@ -23,7 +23,7 @@ pub async fn dispatch(
     match command {
         Command::CaptureMedia(capture) => match on_capture {
             Some(hook) => {
-                hook(capture.url);
+                hook(capture);
                 Ok(json!({ "opened": true }))
             }
             None => Err(ErrorBody {

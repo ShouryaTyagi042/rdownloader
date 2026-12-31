@@ -51,6 +51,8 @@ struct Shared {
     tools: Option<Tools>,
     health: Mutex<EngineHealth>,
     settings: Mutex<EngineSettings>,
+    /// Global speed limit (0 = none). Running jobs watch it.
+    limit: watch::Sender<u64>,
     jobs: Mutex<Jobs>,
     events: mpsc::UnboundedSender<EngineEvent>,
 }
@@ -106,6 +108,7 @@ impl YtDlpEngine {
         let shared = Arc::new(Shared {
             tools,
             health: Mutex::new(health.clone()),
+            limit: watch::Sender::new(settings.max_overall_download_limit_bps),
             settings: Mutex::new(settings),
             jobs: Mutex::new(Jobs::default()),
             events,
@@ -156,13 +159,7 @@ fn pump(shared: &Arc<Shared>) {
     let Some(tools) = shared.tools.clone() else {
         return;
     };
-    let (limit, global_limit) = {
-        let s = lock(&shared.settings);
-        (
-            s.max_concurrent_downloads.max(1) as usize,
-            s.max_overall_download_limit_bps,
-        )
-    };
+    let limit = lock(&shared.settings).max_concurrent_downloads.max(1) as usize;
     let mut to_start = Vec::new();
     {
         let mut jobs = lock(&shared.jobs);
@@ -199,12 +196,20 @@ fn pump(shared: &Arc<Shared>) {
             run,
             request,
             stop_rx,
-            global_limit,
         ));
     }
 }
 
-/// Runs one yt-dlp process to completion, failure or stop.
+/// How one yt-dlp process ended.
+enum Ended {
+    Stopped,
+    /// The speed limit changed; yt-dlp only reads it at startup.
+    LimitChanged,
+    Exited,
+}
+
+/// Runs one download to completion, failure or stop, restarting yt-dlp (which
+/// continues its partial file) when the speed limit changes meanwhile.
 async fn run_job(
     shared: Arc<Shared>,
     tools: Tools,
@@ -212,10 +217,31 @@ async fn run_job(
     run: u64,
     request: EngineAddRequest,
     mut stop: watch::Receiver<bool>,
-    global_limit: u64,
 ) {
-    let temp = temp_dir(&request);
-    let args = download_args(&request, &temp, tools.ffmpeg.as_deref(), global_limit);
+    let mut limit = shared.limit.subscribe();
+    let mut flags = RunFlags::default();
+    while run_process(
+        &shared, &tools, &gid, run, &request, &mut stop, &mut limit, &mut flags,
+    )
+    .await
+    {}
+}
+
+/// Runs yt-dlp once. Returns whether to start it again with a new limit.
+#[allow(clippy::too_many_arguments)]
+async fn run_process(
+    shared: &Arc<Shared>,
+    tools: &Tools,
+    gid: &str,
+    run: u64,
+    request: &EngineAddRequest,
+    stop: &mut watch::Receiver<bool>,
+    limit: &mut watch::Receiver<u64>,
+    flags: &mut RunFlags,
+) -> bool {
+    let temp = temp_dir(request);
+    let global_limit = *limit.borrow_and_update();
+    let args = download_args(request, &temp, tools.ffmpeg.as_deref(), global_limit);
     let spawned = Command::new(&tools.ytdlp)
         .args(args)
         .stdin(Stdio::null())
@@ -227,37 +253,44 @@ async fn run_job(
         Ok(child) => child,
         Err(e) => {
             finish(
-                &shared,
-                &gid,
+                shared,
+                gid,
                 run,
                 Err(DownloadError {
                     code: "ytdlp:spawn".into(),
                     message: format!("couldn't start yt-dlp: {e}"),
                 }),
             );
-            return;
+            return false;
         }
     };
     let output = Output::capture(&mut child);
     let tail = output.tail.clone();
     let mut lines = output.lines;
-    let mut flags = RunFlags::default();
-    let stopped = loop {
+    let ended = loop {
         tokio::select! {
             line = lines.recv() => match line {
-                Some(line) => handle_line(&shared, &gid, run, &line, &mut flags),
+                Some(line) => handle_line(shared, gid, run, &line, flags),
                 // Both streams closed: the process is exiting.
-                None => break false,
+                None => break Ended::Exited,
             },
-            _ = stop.changed() => break true,
+            _ = stop.changed() => break Ended::Stopped,
+            // Merging and converting use no bandwidth; let them finish.
+            Ok(()) = limit.changed(), if !flags.processing => {
+                if *limit.borrow() != global_limit {
+                    break Ended::LimitChanged;
+                }
+            }
         }
     };
     let (stdout_task, stderr_task) = (output.stdout_task, output.stderr_task);
 
-    if stopped {
+    if !matches!(ended, Ended::Exited) {
         stop_process(&mut child).await;
         let _ = tokio::join!(stdout_task, stderr_task);
-        return; // the command that stopped it already set the state
+        // When stopped, the command that did it already set the state. That
+        // may also have happened while restarting for a new limit.
+        return matches!(ended, Ended::LimitChanged) && !*stop.borrow();
     }
     let status = child.wait().await;
     let _ = tokio::join!(stdout_task, stderr_task);
@@ -275,7 +308,8 @@ async fn run_job(
     if result.is_ok() {
         let _ = tokio::fs::remove_dir_all(&temp).await;
     }
-    finish(&shared, &gid, run, result);
+    finish(shared, gid, run, result);
+    false
 }
 
 /// yt-dlp's two output streams merged into one line channel. Download
@@ -657,6 +691,12 @@ impl DownloadEngine for YtDlpEngine {
 
     async fn apply_settings(&self, settings: &EngineSettings) -> Result<(), EngineError> {
         *lock(&self.shared.settings) = settings.clone();
+        let limit = settings.max_overall_download_limit_bps;
+        self.shared.limit.send_if_modified(|current| {
+            let changed = *current != limit;
+            *current = limit;
+            changed
+        });
         pump(&self.shared);
         Ok(())
     }

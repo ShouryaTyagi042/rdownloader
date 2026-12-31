@@ -412,6 +412,10 @@ pub struct DownloadTask {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub rule_name: Option<String>,
+    /// Web page the download came from, to get a fresh link if it fails.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub page_url: Option<String>,
     #[serde(flatten)]
     #[ts(flatten)]
     pub state: DownloadState,

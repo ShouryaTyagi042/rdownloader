@@ -36,6 +36,7 @@ pub struct DownloadRecord {
     pub safe_headers: Vec<HttpHeader>,
     pub had_sensitive_headers: bool,
     pub origin: DownloadOrigin,
+    pub page_url: Option<String>,
     pub engine_ref: Option<EngineRef>,
     pub created_at: DateTime<Utc>,
     pub started_at: Option<DateTime<Utc>>,
@@ -58,6 +59,17 @@ pub struct DownloadRecord {
 }
 
 impl DownloadRecord {
+    /// The page to open for a fresh link. A media download without a recorded
+    /// page was started from the page itself; so was every playlist entry,
+    /// whose recorded page is only the playlist.
+    fn source_page(&self) -> Option<String> {
+        let own = (self.kind == DownloadKind::Media).then(|| self.url.clone());
+        match self.origin {
+            DownloadOrigin::Playlist => own.or_else(|| self.page_url.clone()),
+            _ => self.page_url.clone().or(own),
+        }
+    }
+
     /// The UI view of this record.
     #[must_use]
     pub fn to_task(&self) -> DownloadTask {
@@ -103,6 +115,7 @@ impl DownloadRecord {
             thumbnail: self.thumbnail.clone(),
             priority: self.priority,
             rule_name: self.rule_name.clone(),
+            page_url: self.source_page(),
             created_at: self.created_at,
             started_at: self.started_at,
             state,
@@ -198,6 +211,7 @@ struct Row {
     safe_headers: String,
     had_sensitive_headers: i64,
     origin: String,
+    page_url: Option<String>,
     engine_ref: Option<String>,
     engine: Option<String>,
     priority: i64,
@@ -242,6 +256,7 @@ impl TryFrom<Row> for DownloadRecord {
                 .map_err(|_| corrupt("invalid headers JSON"))?,
             had_sensitive_headers: row.had_sensitive_headers != 0,
             origin: parse_origin(&row.origin).ok_or_else(|| corrupt("invalid origin"))?,
+            page_url: row.page_url,
             engine_ref: row.engine_ref.map(EngineRef),
             created_at: row.created_at,
             started_at: row.started_at,
@@ -456,7 +471,7 @@ impl DownloadRepository {
                 d.created_at AS "created_at: DateTime<Utc>",
                 d.started_at AS "started_at: DateTime<Utc>",
                 d.completed_at AS "completed_at: DateTime<Utc>",
-                s.url, s.safe_headers, s.had_sensitive_headers, s.origin,
+                s.url, s.safe_headers, s.had_sensitive_headers, s.origin, s.page_url,
                 r.engine_ref AS "engine_ref?", r.engine AS "engine?", d.priority, d.kind,
                 d.media_options, m.title AS "title?", m.thumbnail_url AS "thumbnail?",
                 d.hold_reason, d.scheduled_at AS "scheduled_at: DateTime<Utc>", d.retry_count,

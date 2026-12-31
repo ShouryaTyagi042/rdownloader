@@ -36,6 +36,7 @@ export type { PlaylistItemView } from "./generated/PlaylistItemView";
 export type { PlaylistSummary } from "./generated/PlaylistSummary";
 export type { PlaylistView } from "./generated/PlaylistView";
 export type { QualityProfile } from "./generated/QualityProfile";
+export type { SlowMode } from "./generated/SlowMode";
 export type { SkipReason } from "./generated/SkipReason";
 export type { PlaylistInfo } from "./generated/PlaylistInfo";
 export type { SubtitleTrack } from "./generated/SubtitleTrack";

@@ -16,10 +16,17 @@ export const settingsSchema = z.strictObject({
   minVideoMB: z.number().int().min(MIN_VIDEO_MB_LIMIT.min).max(MIN_VIDEO_MB_LIMIT.max),
   /** Quality chosen for a video offered in several. */
   quality: z.literal(QUALITIES),
+  /** Save batches from all tabs in a new subfolder. */
+  subfolder: z.boolean(),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
-export const DEFAULT_SETTINGS: Settings = { videoOnly: false, minVideoMB: 50, quality: 360 };
+export const DEFAULT_SETTINGS: Settings = {
+  videoOnly: false,
+  minVideoMB: 50,
+  quality: 360,
+  subfolder: false,
+};
 
 /** Reads stored settings, falling back to defaults for anything invalid. */
 export function parseSettings(raw: unknown): Settings {

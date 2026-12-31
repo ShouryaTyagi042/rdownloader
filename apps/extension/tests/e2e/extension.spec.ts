@@ -185,7 +185,7 @@ test("finds big videos across all tabs and downloads them into a subfolder", asy
     // PDF and the 100 KB teaser are hidden once their sizes are looked up.
     const saved = await asPopup(popup, {
       type: "popup.settings",
-      settings: { videoOnly: true, minVideoMB: 1, quality: 360 },
+      settings: { videoOnly: true, minVideoMB: 1, quality: 360, subfolder: false },
     });
     expect(saved.ok).toBe(true);
 

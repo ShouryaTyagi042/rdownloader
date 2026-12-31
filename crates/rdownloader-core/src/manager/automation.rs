@@ -461,6 +461,7 @@ impl DownloadManager {
 
     /// Applies the tightest active bandwidth schedule (or removes it).
     async fn apply_bandwidth(&self, now: chrono::NaiveDateTime) -> Result<()> {
+        let _limits = self.inner.limits.lock().await;
         let schedules = self.inner.rules.schedules().await?;
         let wanted = active_limit(&schedules, now);
         let current = lock(&self.inner.automation).schedule_limit.clone();
@@ -470,21 +471,7 @@ impl DownloadManager {
             }
             return Ok(());
         }
-        let settings = self.engine_settings().await?;
-        let effective = effective_limit(
-            settings.max_overall_download_limit_bps,
-            wanted.as_ref().map(|w| w.0),
-        );
-        let applied = crate::engine_settings::EngineSettings {
-            max_overall_download_limit_bps: effective,
-            ..settings
-        };
-        for engine in &self.inner.engines {
-            match engine.apply_settings(&applied).await {
-                Ok(()) | Err(EngineError::Unavailable(_)) => {}
-                Err(e) => return Err(e.into()),
-            }
-        }
+        let effective = self.apply_limits(wanted.as_ref().map(|w| w.0)).await?;
         tracing::info!(limit = effective, schedule = ?wanted.as_ref().map(|w| &w.1), "bandwidth limit changed");
         lock(&self.inner.automation).schedule_limit = wanted;
         Ok(())
@@ -663,16 +650,6 @@ fn low_disk_note(free: u64) -> String {
     #[allow(clippy::cast_precision_loss)]
     let mib = free as f64 / (1024.0 * 1024.0);
     format!("Waiting for free disk space ({mib:.0} MB left).")
-}
-
-/// User limit (0 = unlimited) combined with a schedule limit.
-#[must_use]
-pub fn effective_limit(user: u64, schedule: Option<u64>) -> u64 {
-    match (user, schedule) {
-        (0, Some(s)) => s,
-        (u, Some(s)) => u.min(s),
-        (u, None) => u,
-    }
 }
 
 /// The category rules see for a new download (from the file type; media by

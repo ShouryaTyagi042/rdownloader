@@ -549,6 +549,73 @@ async fn low_disk_space_holds_downloads_until_space_returns() {
 }
 
 #[tokio::test]
+async fn slow_mode_caps_the_speed_and_gives_the_users_limit_back() {
+    use crate::engine_settings::{SlowMode, startup_settings};
+    let (h, _) = auto().await;
+    let last = |h: &Harness| match h.engine.calls().last() {
+        Some(Call::ApplyLimit(n)) => *n,
+        other => panic!("expected a limit, got {other:?}"),
+    };
+    let user = |bps| EngineSettings {
+        max_overall_download_limit_bps: bps,
+        ..EngineSettings::default()
+    };
+    h.manager
+        .update_engine_settings(user(5_000_000))
+        .await
+        .unwrap();
+    let on = SlowMode {
+        enabled: true,
+        limit_bps: 1_000_000,
+    };
+    assert_eq!(h.manager.set_slow_mode(on).await.unwrap(), on);
+    assert_eq!(last(&h), 1_000_000);
+    // Saving other settings keeps the cap, and so does a restart.
+    h.manager.update_engine_settings(user(0)).await.unwrap();
+    assert_eq!(last(&h), 1_000_000);
+    let start = startup_settings(&h.manager.inner.settings).await.unwrap();
+    assert_eq!(start.max_overall_download_limit_bps, 1_000_000);
+    h.manager
+        .update_engine_settings(user(5_000_000))
+        .await
+        .unwrap();
+
+    let off = SlowMode {
+        enabled: false,
+        ..on
+    };
+    h.manager.set_slow_mode(off).await.unwrap();
+    assert_eq!(last(&h), 5_000_000);
+    assert_eq!(h.manager.slow_mode().await.unwrap(), off);
+    let too_low = SlowMode { limit_bps: 1, ..on };
+    assert!(h.manager.set_slow_mode(too_low).await.is_err());
+}
+
+#[tokio::test]
+async fn downloads_remember_their_source_page() {
+    let (h, _) = auto().await;
+    let with_page = h
+        .manager
+        .add(AddDownloadRequest {
+            page_url: Some("https://example.com/videos/1".into()),
+            ..req("https://cdn.example.com/a.mp4")
+        })
+        .await
+        .unwrap();
+    fail_with(&h, with_page.id, "aria2:3").await;
+    assert_eq!(
+        get(&h, with_page.id).await.page_url.as_deref(),
+        Some("https://example.com/videos/1")
+    );
+    let plain = h
+        .manager
+        .add(req("https://cdn.example.com/b.zip"))
+        .await
+        .unwrap();
+    assert_eq!(plain.page_url, None);
+}
+
+#[tokio::test]
 async fn bandwidth_schedules_cap_the_global_limit_while_active() {
     let (h, _) = auto().await;
     let all_day = BandwidthSchedule {

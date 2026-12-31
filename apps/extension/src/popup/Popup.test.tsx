@@ -134,6 +134,19 @@ describe("Popup", () => {
     expect(a.control).toHaveBeenCalledWith("pause", task().id);
   });
 
+  it("links a failed download to the page it came from", () => {
+    const failed = task({
+      status: "failed",
+      error: { code: "aria2:22", message: "status=403" },
+      pageUrl: "https://example.com/videos/1",
+    });
+    render(<Popup state={state({ downloads: [failed] })} actions={actions()} />);
+    expect(screen.getByRole("link", { name: /Open source page/ })).toHaveAttribute(
+      "href",
+      "https://example.com/videos/1",
+    );
+  });
+
   it("shows errors from failed actions", async () => {
     const user = userEvent.setup();
     const a = actions();
@@ -257,6 +270,7 @@ describe("Popup", () => {
     render(<Popup state={state({ allTabs })} actions={a} />);
     await user.click(screen.getByRole("tab", { name: /All tabs/ }));
     await user.click(screen.getByLabelText("Save in a new subfolder"));
+    expect(a.saveSettings).toHaveBeenCalledWith({ ...DEFAULT_SETTINGS, subfolder: true });
     const name = screen.getByLabelText("Subfolder name");
     expect((name as HTMLInputElement).value).toMatch(/^Tabs \d{4}-\d{2}-\d{2}/);
 
@@ -272,6 +286,13 @@ describe("Popup", () => {
       [{ url: "https://f.com/b.mp4", filename: "b.mp4", tabId: 2 }],
       "Lectures",
     );
+  });
+
+  it("remembers that batches go into a subfolder", () => {
+    const settings = { ...DEFAULT_SETTINGS, subfolder: true };
+    render(<Popup state={state({ allTabs, settings })} actions={actions()} />);
+    expect(screen.getByLabelText("Save in a new subfolder")).toBeChecked();
+    expect(screen.getByLabelText("Subfolder name")).toBeInTheDocument();
   });
 
   it("asks for site access before scanning all tabs", async () => {

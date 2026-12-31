@@ -122,6 +122,14 @@ type AppInfo = {
 - `DownloadRule`: `id` (empty to create), `name`, `enabled`, `conditions { domains[], extensions[], categories[] }`, `actions { folder?, skipIfExists, speedLimitBps?, priority? (high / low) }`.
 - `BandwidthSchedule`: `id` (empty to create), `name`, `enabled`, `days[]`, `startMinute`, `endMinute`, `limitBps`.
 
+### Slow mode and source pages
+
+- `SlowMode`: `enabled`, `limitBps` (64 KiB/s to 1 GiB/s; 2 MiB/s by default). `get_slow_mode` reads it and `set_slow_mode { slowMode }` saves and applies it at once. It is stored apart from `EngineSettings`, so turning it off restores the user's own limit. The tightest of the user's limit, slow mode and the active schedule applies.
+  - aria2 shares the limit between its downloads. Each yt-dlp download gets the limit for itself, and a running one is restarted (continuing its partial file) to pick up a change.
+- `DownloadTask.pageUrl` (optional): the web page the download came from. Media downloads fall back to their own URL, which is the page.
+- `open_source_page { id }` opens it in the default browser (`NOT_FOUND` if none was recorded).
+- `capture://request` carries `{ url, pageUrl? }`.
+
 ### Task lifecycle
 
 Allowed transitions (enforced by `TaskStatus::can_transition_to`; anything else is
@@ -228,5 +236,5 @@ by the host when the app appears or goes away).
 
 Validated with Zod in `apps/extension/src/background/messages.ts`:
 
-- Popup → service worker: `popup.scan`, `popup.scanAll`, `popup.download`, `popup.downloadAll` (items from several tabs, optional `subfolder`), `popup.settings` (`{ videoOnly, minVideoMB, quality }`, stored in `chrome.storage.local`), `popup.control`, `popup.detectionChanged`, `popup.reconnect`. These are accepted only when `sender.url` is our popup.
+- Popup → service worker: `popup.scan`, `popup.scanAll`, `popup.download`, `popup.downloadAll` (items from several tabs, optional `subfolder`), `popup.settings` (`{ videoOnly, minVideoMB, quality, subfolder }`, stored in `chrome.storage.local`), `popup.control`, `popup.detectionChanged`, `popup.reconnect`. These are accepted only when `sender.url` is our popup.
 - Content script → service worker: `content.pageMedia` hints only (`url`, optional `kind`, `height`, `title` and `group`, which is shared by qualities of one video).

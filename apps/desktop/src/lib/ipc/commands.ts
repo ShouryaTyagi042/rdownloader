@@ -26,6 +26,7 @@ import {
   type PlaylistSummary,
   type PlaylistView,
   type QueuePosition,
+  type SlowMode,
 } from "@rdownloader/shared";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -110,6 +111,20 @@ export function getEngineSettings(): Promise<EngineSettings> {
 
 export function updateEngineSettings(settings: EngineSettings): Promise<EngineSettings> {
   return call<EngineSettings>("update_engine_settings", { settings });
+}
+
+export function getSlowMode(): Promise<SlowMode> {
+  return call<SlowMode>("get_slow_mode");
+}
+
+/** Saves slow mode; running downloads change speed at once. */
+export function setSlowMode(slowMode: SlowMode): Promise<SlowMode> {
+  return call<SlowMode>("set_slow_mode", { slowMode });
+}
+
+/** Opens the web page a download came from in the default browser. */
+export function openSourcePage(id: DownloadId): Promise<void> {
+  return call<undefined>("open_source_page", { id });
 }
 
 export function removeDownload(id: DownloadId): Promise<void> {

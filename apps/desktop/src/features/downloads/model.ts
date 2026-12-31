@@ -176,7 +176,16 @@ export function filterCounts(collection: DownloadCollection): Record<DownloadFil
 // ── actions ────────────────────────────────────────────────────────────────
 
 export type DownloadAction =
-  "pause" | "resume" | "cancel" | "retry" | "open" | "reveal" | "moveTop" | "moveBottom" | "remove";
+  | "pause"
+  | "resume"
+  | "cancel"
+  | "retry"
+  | "open"
+  | "reveal"
+  | "moveTop"
+  | "moveBottom"
+  | "openPage"
+  | "remove";
 
 /** Shown as icon buttons on the row. */
 export function primaryActions(task: DownloadTask): readonly DownloadAction[] {
@@ -200,6 +209,11 @@ export function primaryActions(task: DownloadTask): readonly DownloadAction[] {
 
 /** Shown in the row's "More" menu. */
 export function menuActions(task: DownloadTask): readonly DownloadAction[] {
+  const page: DownloadAction[] = task.pageUrl ? ["openPage"] : [];
+  return [...page, ...stateMenuActions(task)];
+}
+
+function stateMenuActions(task: DownloadTask): readonly DownloadAction[] {
   switch (task.status) {
     case "queued":
     case "paused":

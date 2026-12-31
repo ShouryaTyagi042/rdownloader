@@ -82,7 +82,10 @@ describe("authorize", () => {
     expect(authorize(batch, from, ID, POPUP)?.from).toBe("popup");
     expect(
       authorize(
-        { type: "popup.settings", settings: { videoOnly: true, minVideoMB: 50, quality: 360 } },
+        {
+          type: "popup.settings",
+          settings: { videoOnly: true, minVideoMB: 50, quality: 360, subfolder: false },
+        },
         from,
         ID,
         POPUP,
@@ -112,7 +115,10 @@ describe("authorize", () => {
     }
     expect(
       authorize(
-        { type: "popup.settings", settings: { videoOnly: true, minVideoMB: 0, quality: 360 } },
+        {
+          type: "popup.settings",
+          settings: { videoOnly: true, minVideoMB: 0, quality: 360, subfolder: false },
+        },
         from,
         ID,
         POPUP,
@@ -120,7 +126,10 @@ describe("authorize", () => {
     ).toBeNull();
     expect(
       authorize(
-        { type: "popup.settings", settings: { videoOnly: true, minVideoMB: 50, quality: 361 } },
+        {
+          type: "popup.settings",
+          settings: { videoOnly: true, minVideoMB: 50, quality: 361, subfolder: false },
+        },
         from,
         ID,
         POPUP,

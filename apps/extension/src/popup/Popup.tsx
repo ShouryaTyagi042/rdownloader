@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
-import type { DetectedMedia } from "@/lib/detect";
+import { isHttpUrl, type DetectedMedia } from "@/lib/detect";
 import { chooseVariant, variantLabels, type MediaGroup } from "@/lib/groups";
 import { mediaKey } from "@/lib/identity";
 import {
@@ -344,7 +344,7 @@ function PageView({ state, actions, busy, canSend, run, entriesOf, pick }: ViewP
 
 function TabsView({ state, actions, busy, canSend, run, entriesOf, pick }: ViewProps) {
   const [selected, setSelected] = useState<Set<string> | null>(null);
-  const [useFolder, setUseFolder] = useState(false);
+  const [useFolder, setUseFolder] = useState(state.settings.subfolder);
   const [folder, setFolder] = useState(() => defaultBatchFolder(new Date()));
 
   if (!state.detection) {
@@ -429,7 +429,10 @@ function TabsView({ state, actions, busy, canSend, run, entriesOf, pick }: ViewP
               type="checkbox"
               checked={useFolder}
               onChange={(e) => {
-                setUseFolder(e.target.checked);
+                const subfolder = e.target.checked;
+                setUseFolder(subfolder);
+                // Remembered for the next time the popup opens.
+                void run(() => actions.saveSettings({ ...state.settings, subfolder }));
               }}
             />
             Save in a new subfolder
@@ -797,6 +800,11 @@ function Downloads({
                   : ""}
                 {t.status === "failed" && t.error ? ` · ${t.error.message}` : ""}
               </p>
+              {t.status === "failed" && t.pageUrl && isHttpUrl(t.pageUrl) ? (
+                <a className="link" href={t.pageUrl} target="_blank" rel="noreferrer">
+                  Open source page to download again
+                </a>
+              ) : null}
             </li>
           );
         })}

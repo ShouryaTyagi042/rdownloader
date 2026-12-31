@@ -33,7 +33,7 @@ Phase 6 turns completed downloads into a searchable library. That needs:
    A user override always wins and can be cleared.
 
 5. **Organising** (off by default) moves _newly completed_ downloads into a user-chosen folder per category.
-   - A playlist's own subfolder is kept, names never overwrite (" (1)" suffix), and subtitle sidecars move along.
+   - A playlist's own subfolder, or a subfolder of the default download folder, is kept, names never overwrite (" (1)" suffix), and subtitle sidecars move along.
    - The manager records the new path (`relocate_file`) so open, reveal and playlist skip checks keep working.
    - Downloads finished before the setting was turned on stay where they are.
 6. **Thumbnails** are JPEGs, 320 px wide, in `<app data>/thumbnails/<download id>.jpg`:

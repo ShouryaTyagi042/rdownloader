@@ -36,8 +36,10 @@ interface CaptureState {
   duplicate: boolean;
   /** Title of the last download added from this screen. */
   added: string | null;
+  /** Page the link was found on, when the browser extension sent it. */
+  pageUrl: string | null;
   init: () => Promise<void>;
-  fetch: (url: string) => Promise<void>;
+  fetch: (url: string, pageUrl?: string) => Promise<void>;
   setMode: (mode: CaptureMode) => void;
   setQuality: (key: string) => void;
   setAudio: (format: AudioFormat) => void;
@@ -54,6 +56,7 @@ const INITIAL = {
   submitError: null,
   duplicate: false,
   added: null,
+  pageUrl: null as string | null,
 };
 
 let subscribed = false;
@@ -69,9 +72,9 @@ export const useCaptureStore = create<CaptureState>()((set, get) => ({
     if (!subscribed) {
       subscribed = true;
       // Links sent from the browser extension open here.
-      await onCaptureRequest((url) => {
+      await onCaptureRequest(({ url, pageUrl }) => {
         useNavigationStore.getState().setView("capture");
-        void get().fetch(url);
+        void get().fetch(url, pageUrl);
       });
     }
     try {
@@ -81,12 +84,12 @@ export const useCaptureStore = create<CaptureState>()((set, get) => ({
     }
   },
 
-  fetch: async (raw) => {
+  fetch: async (raw, pageUrl) => {
     const url = raw.trim();
     if (!url) return;
     fetchSeq += 1;
     const seq = fetchSeq;
-    set({ extraction: { status: "loading", url }, ...INITIAL });
+    set({ extraction: { status: "loading", url }, ...INITIAL, pageUrl: pageUrl ?? null });
     usePlaylistStore.getState().close();
     try {
       const result = await extractMedia(url);
@@ -117,7 +120,7 @@ export const useCaptureStore = create<CaptureState>()((set, get) => ({
   },
 
   download: async (mode, allowDuplicate = false) => {
-    const { extraction, quality, audio, subtitles } = get();
+    const { extraction, quality, audio, subtitles, pageUrl } = get();
     if (extraction.status !== "ready") return;
     const { result } = extraction;
     const option = qualityOptions(result).find((o) => o.key === quality);
@@ -132,6 +135,7 @@ export const useCaptureStore = create<CaptureState>()((set, get) => ({
         media: selection,
         mediaInfo: mediaInfo(result, get().mode === "video" ? option : undefined),
         ...(mode === "paused" ? { startPaused: true } : { queuePosition: "back" as const }),
+        ...(pageUrl ? { pageUrl } : {}),
         ...(allowDuplicate ? { allowDuplicate: true } : {}),
       });
       set({ added: result.title });

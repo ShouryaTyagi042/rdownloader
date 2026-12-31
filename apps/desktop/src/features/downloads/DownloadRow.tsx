@@ -7,6 +7,7 @@ import {
   Copy,
   ExternalLink,
   FolderSearch,
+  Globe,
   Loader2,
   MoreHorizontal,
   Pause,
@@ -46,6 +47,7 @@ const ACTION_META: Record<DownloadAction, { label: string; icon: LucideIcon }> =
   retry: { label: "Retry", icon: RotateCw },
   open: { label: "Open", icon: ExternalLink },
   reveal: { label: "Show in Finder", icon: FolderSearch },
+  openPage: { label: "Open source page", icon: Globe },
   moveTop: { label: "Move to top of queue", icon: ArrowUpToLine },
   moveBottom: { label: "Move to bottom of queue", icon: ArrowDownToLine },
   remove: { label: "Remove from list", icon: Trash2 },
@@ -134,6 +136,21 @@ export function DownloadRow({ task, onAction }: DownloadRowProps) {
         {task.status === "failed" ? (
           <p className="selectable text-xs text-destructive">{task.error.message}</p>
         ) : null}
+        {task.status === "failed" && task.pageUrl ? (
+          <p className="text-xs text-muted-foreground">
+            If the link has expired,{" "}
+            <button
+              type="button"
+              className="text-primary underline-offset-2 hover:underline"
+              title={task.pageUrl}
+              disabled={pending !== null}
+              onClick={() => void run("openPage")}
+            >
+              open the source page
+            </button>{" "}
+            and download it again.
+          </p>
+        ) : null}
         {task.status === "failed" && task.retry ? (
           <p className="text-xs text-muted-foreground">
             Retrying automatically at {formatClock(task.retry.at)} (attempt {task.retry.attempt} of{" "}
@@ -189,6 +206,15 @@ export function DownloadRow({ task, onAction }: DownloadRowProps) {
             >
               <Copy /> Copy link
             </DropdownMenuItem>
+            {task.pageUrl ? (
+              <DropdownMenuItem
+                onSelect={() => {
+                  void navigator.clipboard.writeText(task.pageUrl ?? "");
+                }}
+              >
+                <Copy /> Copy source page link
+              </DropdownMenuItem>
+            ) : null}
             {menu.length > 0 ? <DropdownMenuSeparator /> : null}
             {menu.map((action) => {
               const { label, icon: Icon } = ACTION_META[action];

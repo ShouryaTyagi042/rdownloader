@@ -11,7 +11,7 @@ import {
 } from "./settings";
 
 const MB = 1024 * 1024;
-const on = { videoOnly: true, minVideoMB: 50, quality: 360 } as const;
+const on = { ...DEFAULT_SETTINGS, videoOnly: true };
 
 function page(url: string) {
   const m = fromPage(url);
@@ -23,7 +23,12 @@ const video = (size: number | null) => ({ ...page("https://e.com/v.mp4"), sizeBy
 
 describe("settings", () => {
   it("defaults to showing everything, with a 50 MB minimum ready", () => {
-    expect(DEFAULT_SETTINGS).toEqual({ videoOnly: false, minVideoMB: 50, quality: 360 });
+    expect(DEFAULT_SETTINGS).toEqual({
+      videoOnly: false,
+      minVideoMB: 50,
+      quality: 360,
+      subfolder: false,
+    });
     expect(parseSettings(undefined)).toEqual(DEFAULT_SETTINGS);
     expect(parseSettings({ videoOnly: true })).toEqual(on);
     expect(parseSettings({ videoOnly: "yes", minVideoMB: -1 })).toEqual(DEFAULT_SETTINGS);

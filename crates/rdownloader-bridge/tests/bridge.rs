@@ -316,22 +316,28 @@ async fn capture_requests_reach_the_app_hook() {
     );
     let manager = DownloadManager::new(db, Arc::new(engine), tmp.path().to_path_buf());
     manager.start(rx);
-    let seen = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
     let sink = seen.clone();
     let dir = tmp.path().join("bridge");
     let _bridge = Bridge::start(
         BridgeConfig {
             dir: dir.clone(),
             app_version: "1".into(),
-            on_capture: Some(Arc::new(move |url| sink.lock().unwrap().push(url))),
+            on_capture: Some(Arc::new(move |capture| sink.lock().unwrap().push(capture))),
         },
         manager,
     )
     .unwrap();
     let mut c = Client::authed_version(&dir, "1").await;
-    let reply = c.call(json!({ "id": "c", "type": "captureMedia", "payload": { "url": "https://video.example/watch?v=1" } })).await;
+    let reply = c.call(json!({ "id": "c", "type": "captureMedia", "payload": { "url": "https://cdn.example/live.m3u8", "pageUrl": "https://video.example/watch?v=1" } })).await;
     assert_eq!(reply["payload"]["opened"], true);
-    assert_eq!(*seen.lock().unwrap(), ["https://video.example/watch?v=1"]);
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].url, "https://cdn.example/live.m3u8");
+    assert_eq!(
+        seen[0].page_url.as_deref(),
+        Some("https://video.example/watch?v=1")
+    );
 }
 
 #[tokio::test]

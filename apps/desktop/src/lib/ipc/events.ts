@@ -50,9 +50,15 @@ export function onAutomationStatus(
   });
 }
 
-/** URLs sent from the browser extension to open in Media Capture. */
-export function onCaptureRequest(handler: (url: string) => void): Promise<UnlistenFn> {
-  return listen<string>(EVENTS.capture, (event) => {
+/** Something the browser extension sent, and the page it was found on. */
+export interface CaptureRequest {
+  url: string;
+  pageUrl?: string;
+}
+
+/** Links sent from the browser extension to open in Media Capture. */
+export function onCaptureRequest(handler: (request: CaptureRequest) => void): Promise<UnlistenFn> {
+  return listen<CaptureRequest>(EVENTS.capture, (event) => {
     handler(event.payload);
   });
 }

@@ -4,6 +4,7 @@ import type {
   EngineHealth,
   EngineSettings,
   GlobalStats,
+  SlowMode,
 } from "@rdownloader/shared";
 import { create } from "zustand";
 
@@ -21,9 +22,11 @@ import {
   cancelDownload,
   getEngineHealth,
   getEngineSettings,
+  getSlowMode,
   listDownloads,
   moveDownload,
   openDownload,
+  openSourcePage,
   pauseAll,
   pauseDownload,
   removeDownload,
@@ -31,6 +34,7 @@ import {
   resumeDownload,
   retryDownload,
   revealDownload,
+  setSlowMode,
   toIpcError,
 } from "@/lib/ipc/commands";
 import { onEngineHealth, onProgress, onRemoved, onTaskChanged } from "@/lib/ipc/events";
@@ -43,6 +47,7 @@ interface DownloadsState {
   health: EngineHealth | null;
   /** Used for the queue summary; kept current by the Settings screen. */
   engineSettings: EngineSettings | null;
+  slowMode: SlowMode | null;
   load: LoadState;
   /** Loads downloads and subscribes to backend events. Safe to call repeatedly. */
   init: () => Promise<void>;
@@ -51,6 +56,7 @@ interface DownloadsState {
   pauseAll: () => Promise<number>;
   resumeAll: () => Promise<number>;
   setEngineSettings: (settings: EngineSettings) => void;
+  setSlowMode: (slowMode: SlowMode) => Promise<void>;
 }
 
 /** Actions whose backend call returns the updated download. */
@@ -70,6 +76,7 @@ export const useDownloadsStore = create<DownloadsState>()((set, get) => ({
   stats: null,
   health: null,
   engineSettings: null,
+  slowMode: null,
   load: { status: "idle" },
 
   init: async () => {
@@ -95,12 +102,19 @@ export const useDownloadsStore = create<DownloadsState>()((set, get) => ({
     }
 
     try {
-      const [tasks, health, engineSettings] = await Promise.all([
+      const [tasks, health, engineSettings, slowMode] = await Promise.all([
         listDownloads(),
         getEngineHealth(),
         getEngineSettings(),
+        getSlowMode(),
       ]);
-      set({ downloads: fromList(tasks), health, engineSettings, load: { status: "ready" } });
+      set({
+        downloads: fromList(tasks),
+        health,
+        engineSettings,
+        slowMode,
+        load: { status: "ready" },
+      });
     } catch (error) {
       set({ load: { status: "error", message: toIpcError(error).message } });
     }
@@ -120,6 +134,9 @@ export const useDownloadsStore = create<DownloadsState>()((set, get) => ({
       case "reveal":
         await revealDownload(id);
         return;
+      case "openPage":
+        await openSourcePage(id);
+        return;
       case "remove":
         await removeDownload(id);
         set((s) => ({ downloads: remove(s.downloads, id) }));
@@ -137,6 +154,9 @@ export const useDownloadsStore = create<DownloadsState>()((set, get) => ({
   setEngineSettings: (engineSettings) => {
     set({ engineSettings });
   },
+  setSlowMode: async (slowMode) => {
+    set({ slowMode: await setSlowMode(slowMode) });
+  },
 }));
 
 /** Test helper: resets the store and subscription flag. */
@@ -147,6 +167,7 @@ export function resetDownloadsStore(): void {
     stats: null,
     health: null,
     engineSettings: null,
+    slowMode: null,
     load: { status: "idle" },
   });
 }

@@ -4,7 +4,7 @@ use std::sync::Arc;
 #[cfg(unix)]
 use rdownloader_bridge::{Bridge, BridgeConfig};
 use rdownloader_core::engine::EngineKind;
-use rdownloader_core::engine_settings::{ENGINE_SETTINGS_KEY, EngineSettings};
+use rdownloader_core::engine_settings::startup_settings;
 use rdownloader_core::library::LibraryService;
 use rdownloader_core::{CoreError, Database, DownloadManager, SettingsRepository};
 use rdownloader_engine_aria2::{Aria2Config, Aria2Engine};
@@ -69,10 +69,7 @@ impl AppState {
             .unwrap_or_else(|_| data_dir.join("Downloads"));
         create_dir(&os_download_dir)?;
 
-        let settings = SettingsRepository::new(db.clone())
-            .get::<EngineSettings>(ENGINE_SETTINGS_KEY)
-            .await?
-            .unwrap_or_default();
+        let settings = startup_settings(&SettingsRepository::new(db.clone())).await?;
         let engine_download_dir = settings
             .default_download_dir
             .clone()
@@ -174,13 +171,13 @@ fn create_dir(path: &std::path::Path) -> Result<(), StartupError> {
 /// window forward and tells the UI.
 #[cfg(unix)]
 fn capture_hook<R: Runtime>(app: AppHandle<R>) -> rdownloader_bridge::CaptureHook {
-    Arc::new(move |url: String| {
+    Arc::new(move |capture: rdownloader_protocol::CaptureMedia| {
         if let Some(window) = app.get_webview_window("main") {
             let _ = window.show();
             let _ = window.unminimize();
             let _ = window.set_focus();
         }
-        if let Err(e) = app.emit(rdownloader_core::ipc::events::CAPTURE, url) {
+        if let Err(e) = app.emit(rdownloader_core::ipc::events::CAPTURE, capture) {
             tracing::warn!(error = %e, "could not forward capture request to the UI");
         }
     })

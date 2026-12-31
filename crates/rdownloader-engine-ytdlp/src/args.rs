@@ -114,8 +114,12 @@ pub fn download_args(
         }
     }
 
-    let limit = request.speed_limit_bps.unwrap_or(global_limit_bps);
-    if limit > 0 {
+    // The tighter of the download's own limit and the global one (0 = none).
+    let limit = [request.speed_limit_bps.unwrap_or(0), global_limit_bps]
+        .into_iter()
+        .filter(|&l| l > 0)
+        .min();
+    if let Some(limit) = limit {
         a.push("--limit-rate".into());
         a.push(limit.to_string().into());
     }
@@ -230,7 +234,13 @@ mod tests {
                 value: "en".into(),
             },
         ];
-        let args = strings(&download_args(&r, Path::new("/t"), None, 1_000));
+        let tighter = strings(&download_args(&r, Path::new("/t"), None, 1_000));
+        assert_eq!(
+            value_after(&tighter, "--limit-rate").as_deref(),
+            Some("1000"),
+            "the global limit also caps downloads with their own"
+        );
+        let args = strings(&download_args(&r, Path::new("/t"), None, 0));
         assert_eq!(value_after(&args, "--audio-format").as_deref(), Some("mp3"));
         assert!(args.contains(&"-x".to_owned()));
         assert_eq!(
